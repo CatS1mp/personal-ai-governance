@@ -1,0 +1,15 @@
+# Changelog
+
+## 2026-12-09
+
+- PROP-20261209-01: Source of Truth to P:\personal-ai-governance. Regenerate the Cursor rule and instruction-governance skill.
+
+## 1.0.1 — 2026-12-04
+
+- PROP-20261204-01: registry L2 cho skill study-cases; index CASE-PHF-1214/1215/1217/1219.
+- Thu `study-cases.mdc` alwaysApply còn nguyên lý + trỏ skill. Không copy case PHF.
+
+## 1.0.0 — 2026-12-04
+
+- MVP: constitution, meta rule, instruction-governance, registry, template case/proposal, adapter Cursor, test lint/fixture.
+- Index legacy `external-live` (không copy nội dung).

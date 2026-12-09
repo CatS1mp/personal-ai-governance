@@ -1,0 +1,18 @@
+cursor:
+  rules:
+    format: mdc
+    alwaysApply: true
+    globs: true
+    notes: Host nạp text; không enforce L0–L4.
+  skills:
+    format: SKILL.md
+    auto_invoke: true
+    references: true
+  unsupported:
+    - registry.yaml native
+    - constitution native
+    - strength / authority / status fields
+    - proposal workflow
+  adapter_loss:
+    - Policy resolver chỉ là markdown + script, không phải hard gate Cursor
+    - Case không được nạp theo similarity tự động

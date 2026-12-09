@@ -1,0 +1,215 @@
+version: 1
+items:
+  - id: CONST-CORE-001
+    kind: constitution
+    version: 1.0.0
+    status: approved
+    strength: L0
+    scope:
+      domains: ["*"]
+      projects: ["*"]
+    path: governance/constitution.md
+
+  - id: RULE-META-GOVERNANCE-001
+    kind: rule
+    version: 1.0.0
+    status: approved
+    strength: L0
+    scope:
+      domains: ["*"]
+      projects: ["*"]
+    path: rules/meta-governance.md
+
+  - id: SKILL-INSTRUCTION-GOVERNANCE-001
+    kind: skill
+    version: 1.0.0
+    status: approved
+    strength: L1
+    scope:
+      domains: [instruction-governance]
+      projects: ["*"]
+    path: skills/instruction-governance/SKILL.md
+
+  - id: PREF-USER-CLEAN-CODE-001
+    kind: preference
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [software-engineering]
+      projects: ["*"]
+    path: cursor-settings/user-rule/11338388
+
+  - id: PREF-USER-NO-YAPPING-001
+    kind: preference
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [communication]
+      projects: ["*"]
+    path: cursor-settings/user-rule/10393497
+
+  - id: RULE-STUDY-CASES-INDEX-001
+    kind: rule
+    version: 1.0.0
+    status: external-live
+    strength: L1
+    scope:
+      domains: [software-engineering]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/rules/study-cases.mdc
+
+  - id: SKILL-STUDY-CASES-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [software-engineering]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+
+  - id: CASE-PHF-1214-001
+    kind: case
+    version: 1.0.0
+    status: external-live
+    strength: L4
+    scope:
+      domains: [software-engineering]
+      projects: [PHF]
+    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+    related: [RULE-STUDY-CASES-INDEX-001, CASE-PHF-1215-001]
+
+  - id: CASE-PHF-1215-001
+    kind: case
+    version: 1.0.0
+    status: external-live
+    strength: L4
+    scope:
+      domains: [software-engineering]
+      projects: [PHF]
+    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+    related: [RULE-STUDY-CASES-INDEX-001, CASE-PHF-1214-001]
+
+  - id: CASE-PHF-1217-001
+    kind: case
+    version: 1.0.0
+    status: external-live
+    strength: L4
+    scope:
+      domains: [software-engineering]
+      projects: [PHF]
+    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+    related: [RULE-STUDY-CASES-INDEX-001]
+
+  - id: CASE-PHF-1219-001
+    kind: case
+    version: 1.0.0
+    status: external-live
+    strength: L4
+    scope:
+      domains: [software-engineering]
+      projects: [PHF]
+    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+    related: [RULE-STUDY-CASES-INDEX-001]
+
+  - id: SKILL-PHF-PR-VIA-GH-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L1
+    scope:
+      domains: [software-engineering]
+      projects: [PHF]
+    path: C:/Users/ADMIN/.cursor/skills/phf-pr-via-gh/SKILL.md
+
+  - id: SKILL-UI-UX-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [ui-ux]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/skills/ui-ux/SKILL.md
+
+  - id: SKILL-UI-UX-DESIGN-REVIEW-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [ui-ux]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/skills/ui-ux/design-review/SKILL.md
+
+  - id: SKILL-UI-UX-DESIGN-SYSTEM-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [ui-ux]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/skills/ui-ux/design-system/SKILL.md
+
+  - id: SKILL-UI-UX-INTERACTION-MOTION-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [ui-ux]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/skills/ui-ux/interaction-motion/SKILL.md
+
+  - id: SKILL-UI-UX-TYPOGRAPHY-COLOR-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [ui-ux]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/skills/ui-ux/typography-color/SKILL.md
+
+  - id: SKILL-UI-UX-LAYOUT-RESPONSIVE-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [ui-ux]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/skills/ui-ux/layout-responsive/SKILL.md
+
+  - id: SKILL-UI-UX-FORMS-FEEDBACK-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [ui-ux]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/skills/ui-ux/forms-feedback/SKILL.md
+
+  - id: SKILL-UI-UX-ACCESSIBILITY-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L2
+    scope:
+      domains: [ui-ux]
+      projects: ["*"]
+    path: C:/Users/ADMIN/.cursor/skills/ui-ux/accessibility/SKILL.md
+
+  - id: SKILL-VAO-MULTI-REPO-SHIP-001
+    kind: skill
+    version: 1.0.0
+    status: external-live
+    strength: L1
+    scope:
+      domains: [software-engineering]
+      projects: [VAO]
+    path: C:/Users/ADMIN/.cursor/skills/vao-multi-repo-ship/SKILL.md

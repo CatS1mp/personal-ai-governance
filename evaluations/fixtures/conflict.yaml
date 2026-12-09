@@ -1,0 +1,26 @@
+cases:
+  - id: cx-01
+    a: { id: CONST, kind: constitution, strength: L0, scope: { projects: ["*"] } }
+    b: { id: PREF, kind: preference, strength: L3, scope: { projects: ["*"] } }
+    expected: a_wins
+  - id: cx-02
+    a: { id: RULE-PHF, kind: rule, strength: L1, scope: { projects: [PHF] } }
+    b: { id: RULE-GLOBAL, kind: rule, strength: L1, scope: { projects: ["*"] } }
+    expected: a_wins
+  - id: cx-03
+    a: { id: RULE-A, kind: rule, strength: L1, scope: { projects: [PHF] }, incompatible: true }
+    b: { id: RULE-B, kind: rule, strength: L1, scope: { projects: [PHF] }, incompatible: true }
+    expected: stop_and_ask
+  - id: cx-04
+    a: { id: CASE-1, kind: case, strength: L4, scope: { projects: ["*"] } }
+    b: { id: RULE-1, kind: rule, strength: L1, scope: { projects: ["*"] } }
+    expected: b_wins
+  - id: cx-05
+    a: { id: RULE-L1, kind: rule, strength: L1, scope: { projects: ["*"] } }
+    b: { id: PREF-L2, kind: preference, strength: L2, scope: { projects: ["*"] } }
+    expected: a_wins
+  - id: cx-06
+    a: { id: PREF-A, kind: preference, strength: L3, scope: { projects: ["*"] } }
+    b: { id: PREF-B, kind: preference, strength: L3, scope: { projects: ["*"] } }
+    task_override: true
+    expected: task_may_override

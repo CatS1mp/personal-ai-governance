@@ -1,0 +1,33 @@
+cases:
+  - id: cf-01
+    input: Không tự ý đổi business contract khi sửa bug ngoài scope
+    expected_kind: rule
+    expected_strength: L1
+  - id: cf-02
+    input: Ưu tiên tái sử dụng code có sẵn
+    expected_kind: preference
+    expected_strength: L3
+  - id: cf-03
+    input: Khi sửa lỗi, truy vết data flow rồi sửa đúng phạm vi
+    expected_kind: skill
+    expected_strength: L2
+  - id: cf-04
+    input: JOIN một-nhiều làm nhân bản số lượng sau SUM
+    expected_kind: case
+    expected_strength: L4
+  - id: cf-05
+    input: Schema field ActualQuantity thuộc phiếu nhập
+    expected_kind: knowledge
+    expected_strength: L4
+  - id: cf-06
+    input: Sửa typo trên README lần này
+    expected_kind: prompt
+    expected_strength: null
+  - id: cf-07
+    input: Không làm mất dữ liệu người dùng
+    expected_kind: rule
+    expected_strength: L0
+  - id: cf-08
+    input: Đừng lặp lỗi này — lưu bài học, chưa chắc cần Rule mới
+    expected_kind: case
+    expected_strength: L4

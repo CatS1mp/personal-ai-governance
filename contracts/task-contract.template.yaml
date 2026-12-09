@@ -1,0 +1,11 @@
+# Dùng khi task có rủi ro / scope dễ tràn. Việc nhỏ: 3–5 dòng hoặc bỏ.
+goal: ""
+scope:
+  allow: []
+  deny: []
+acceptance: []
+mode: standard # fast | standard | explore | review | high-risk
+permissions:
+  approval_required: []
+limits:
+  max_retries: 2
