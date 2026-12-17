@@ -14,3 +14,7 @@
 
 - MVP: constitution, meta rule, instruction-governance, registry, template case/proposal, adapter Cursor, test lint/fixture.
 - Index legacy `external-live` (không copy nội dung).
+
+## Data Governance Gateway Mock MVP — 2026-12-09
+
+- PROP-20261209-03 triển khai MCP stdio local, schema enum-only, duyệt CLI, quota và audit metadata cho Mock Provider. Bổ sung kiểm thử security và MCP protocol.

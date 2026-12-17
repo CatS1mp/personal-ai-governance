@@ -1,0 +1,344 @@
+"""Run with python -m data_governance.gateway."""
+
+import argparse
+import asyncio
+from collections import deque
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+import logging
+import os
+from pathlib import Path
+import sys
+from time import monotonic
+from uuid import RFC_4122, UUID, uuid4
+
+from .provider import MockProvider
+
+TOOL = "review_demo"
+DESTINATION = "mock-local"
+POLICY_VERSION = 1
+TEMPLATES = {
+    "synthetic_baseline": b'{"scenario":"synthetic_baseline"}',
+    "synthetic_edge": b'{"scenario":"synthetic_edge"}',
+}
+SCHEMA = {
+    "type": "object",
+    "properties": {"scenario": {"type": "string", "enum": list(TEMPLATES)}},
+    "required": ["scenario"],
+    "additionalProperties": False,
+}
+DECISIONS = {"review_again", "no_objection"}
+AUDIT_LIMIT = 1024 * 1024
+CHECKOUT = Path(__file__).resolve().parents[1]
+
+
+def approval_binding(request_id, nonce, payload):
+    return {
+        "request_id": request_id,
+        "nonce": nonce,
+        "sha256": sha256(payload).hexdigest(),
+        "destination": DESTINATION,
+        "policy_version": POLICY_VERSION,
+    }
+
+
+def read_json(path):
+    with path.open("rb") as file:
+        raw = file.read(4097)
+    if len(raw) > 4096:
+        raise ValueError("approval record too large")
+    return json.loads(raw, object_pairs_hook=unique_object)
+
+
+def unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate JSON field")
+    return result
+
+
+def publish_json(path, data):
+    temporary = path.with_suffix(f".{uuid4()}.tmp")
+    try:
+        with temporary.open("x", encoding="utf-8") as file:
+            json.dump(data, file, ensure_ascii=True)
+        # Both files are in the same directory.
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def approval_cli(state, request_id):
+    try:
+        identifier = UUID(request_id)
+        if str(identifier) != request_id or identifier.variant != RFC_4122 or identifier.version != 4:
+            return False
+        request = read_json(state / f"{request_id}.request.json")
+        payload = request.pop("payload").encode("ascii")
+        expected = approval_binding(request_id, request["nonce"], payload)
+        if request != expected or payload not in TEMPLATES.values():
+            return False
+        print(json.dumps({**expected, "payload": payload.decode("ascii")}, indent=2))
+        if input("Type APPROVE to send these bytes to the local mock: ") != "APPROVE":
+            return False
+        publish_json(state / f"{request_id}.approval.json", expected)
+        return True
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, EOFError, RecursionError):
+        return False
+
+
+class Gateway:
+    def __init__(self, state, *, provider=None, clock=monotonic):
+        self.state = state.resolve()
+        if self.state.is_relative_to(CHECKOUT):
+            raise ValueError("Runtime state must be outside the Git checkout")
+        self.state.mkdir(parents=True, exist_ok=True)
+        self.provider = MockProvider() if provider is None else provider
+        self.clock = clock
+        self.approval_timeout = 120
+        self.provider_timeout = 5
+        self.busy = False
+        self.calls = 0
+        self.recent_calls = deque()
+        self.pending_audit = None
+        self.audit_path = self.state / "audit.jsonl"
+
+    def audit(self, request_id, event, outcome, attempt):
+        record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "request_id": request_id,
+            "event": event,
+            "outcome": outcome,
+            "provider": DESTINATION,
+            "attempt": attempt,
+        }
+        line = (json.dumps(record, separators=(",", ":")) + "\n").encode("ascii")
+        reserve = 256 if event == "dispatch" else 0
+        with self.audit_path.open("ab", buffering=0) as file:
+            if file.tell() + len(line) + reserve > AUDIT_LIMIT:
+                raise OSError("audit capacity")
+            position = file.tell()
+            try:
+                if file.write(line) != len(line):
+                    raise OSError("short audit write")
+                os.fsync(file.fileno())
+            except OSError:
+                file.truncate(position)
+                raise
+
+    def recover_audit(self):
+        try:
+            with self.audit_path.open("rb") as file:
+                previous = file.read(AUDIT_LIMIT + 1)
+        except FileNotFoundError:
+            return
+        if not previous:
+            return
+        if len(previous) > AUDIT_LIMIT or not previous.endswith(b"\n"):
+            raise ValueError("incomplete audit")
+        last = json.loads(previous.splitlines()[-1])
+        event = last["event"]
+        if event == "dispatch":
+            request_id = str(UUID(last["request_id"]))
+            self.pending_audit = (request_id, "result", "interrupted", 1)
+        elif event != "result":
+            raise ValueError("invalid audit event")
+
+    async def approve(self, binding, payload):
+        request_id = binding["request_id"]
+        request = self.state / f"{request_id}.request.json"
+        approval = self.state / f"{request_id}.approval.json"
+        deadline = self.clock() + self.approval_timeout
+        try:
+            publish_json(request, {**binding, "payload": payload.decode("ascii")})
+            while self.clock() < deadline:
+                try:
+                    granted = read_json(approval)
+                except FileNotFoundError:
+                    await asyncio.sleep(0.05)
+                    continue
+                return (
+                    json.dumps(granted, sort_keys=True) == json.dumps(binding, sort_keys=True)
+                    and self.clock() < deadline
+                )
+            return False
+        finally:
+            request.unlink(missing_ok=True)
+            approval.unlink(missing_ok=True)
+
+    def quota_available(self):
+        now = self.clock()
+        while self.recent_calls and now - self.recent_calls[0] >= 60:
+            self.recent_calls.popleft()
+        return self.calls < 10 and len(self.recent_calls) < 3
+
+    async def call(self, name, arguments):
+        if name != TOOL:
+            return "denied", None
+        if type(arguments) is not dict or arguments.keys() != {"scenario"}:
+            return "invalid_input", None
+        scenario = arguments["scenario"]
+        if type(scenario) is not str or scenario not in TEMPLATES:
+            return "invalid_input", None
+        if self.busy:
+            return "busy", None
+        self.busy = True
+        try:
+            return await self.review(TEMPLATES[scenario])
+        finally:
+            self.busy = False
+
+    async def review(self, payload):
+        try:
+            if self.pending_audit is not None:
+                self.audit(*self.pending_audit)
+                self.pending_audit = None
+        except OSError:
+            return "audit_unavailable", None
+        if not self.quota_available():
+            return "quota_exhausted", None
+
+        request_id = str(uuid4())
+        nonce = uuid4().hex
+        binding = approval_binding(request_id, nonce, payload)
+        try:
+            if not await self.approve(binding, payload):
+                return "approval_required", None
+            # Check the exact immutable bytes again immediately before dispatch.
+            if binding != approval_binding(request_id, nonce, payload):
+                return "approval_required", None
+        except (OSError, ValueError, RecursionError):
+            return "approval_required", None
+
+        try:
+            self.audit(request_id, "dispatch", "approved", 1)
+        except OSError:
+            return "audit_unavailable", None
+        self.calls += 1
+        self.recent_calls.append(self.clock())
+        outcome, decision = "provider_unavailable", None
+        try:
+            async with asyncio.timeout(self.provider_timeout):
+                response = await self.provider.review(payload)
+            decision = validate_response(response)
+            outcome = "ok" if decision is not None else "invalid_response"
+        except TimeoutError:
+            outcome = "provider_timeout"
+        except asyncio.CancelledError:
+            outcome = "cancelled"
+            raise
+        except Exception:
+            pass
+        finally:
+            self.pending_audit = (request_id, "result", outcome, 1)
+            try:
+                self.audit(*self.pending_audit)
+                self.pending_audit = None
+            except OSError:
+                pass
+        if self.pending_audit is not None:
+            return "audit_unavailable", None
+        return outcome, decision
+
+
+def validate_response(response):
+    if type(response) is not bytes or len(response) > 1024:
+        return None
+    try:
+        pairs = json.loads(response, object_pairs_hook=list)
+    except (ValueError, RecursionError):
+        return None
+    if type(pairs) is not list or len(pairs) != 1 or type(pairs[0]) is not tuple:
+        return None
+    key, decision = pairs[0]
+    if key == "decision" and type(decision) is str and decision in DECISIONS:
+        return decision
+    return None
+
+
+async def serve(gateway):
+    from mcp import types
+    from mcp.server import Server
+    from mcp.server.stdio import stdio_server
+
+    server = Server("data-governance-demo")
+
+    @server.list_tools()
+    async def list_tools():
+        return [types.Tool(name=TOOL, description="Review a synthetic scenario", inputSchema=SCHEMA)]
+
+    async def call_tool(request):
+        # Register directly to validate original tool arguments and own error messages.
+        outcome, decision = await gateway.call(request.params.name, request.params.arguments)
+        body = {"status": outcome}
+        if decision is not None:
+            body["decision"] = decision
+        return types.ServerResult(types.CallToolResult(
+            content=[types.TextContent(type="text", text=json.dumps(body))],
+            isError=outcome != "ok",
+        ))
+
+    server.request_handlers[types.CallToolRequest] = call_tool
+    async with stdio_server(stdin=validated_stdin()) as (reader, writer):
+        await server.run(reader, writer, server.create_initialization_options())
+
+
+async def validated_stdin():
+    # The SDK JSON decoder accepts duplicate keys and keeps only the last value.
+    while raw := await asyncio.to_thread(sys.stdin.buffer.readline):
+        line = raw.decode("utf-8", errors="replace")
+        try:
+            json.loads(line, object_pairs_hook=unique_object)
+        except (ValueError, RecursionError):
+            try:
+                frame = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(frame, dict) and frame.get("method") == "tools/call":
+                # Preserve correlation while routing the call to the fixed error.
+                frame = {
+                    "jsonrpc": "2.0", "id": frame.get("id"), "method": "tools/call",
+                    "params": {"name": TOOL, "arguments": {}},
+                }
+                yield json.dumps(frame)
+            continue
+        yield line
+
+
+def run_server(gateway):
+    # Hold a Windows file lock for the lifetime of the sole writer.
+    import msvcrt
+
+    with (gateway.state / "server.lock").open("a+b") as lock:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        gateway.recover_audit()
+        asyncio.run(serve(gateway))
+
+
+def main():
+    default_state = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "PersonalAIGovernance" / "gateway"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--state-dir", type=Path, default=default_state)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("serve")
+    commands.add_parser("approve").add_argument("request_id")
+    args = parser.parse_args()
+    if args.command == "approve":
+        state = args.state_dir.resolve()
+        if state.is_relative_to(CHECKOUT) or not approval_cli(state, args.request_id):
+            print("Approval not granted")
+            return 1
+        return 0
+    # SDK parse/validation diagnostics can include original protocol input.
+    logging.disable(logging.CRITICAL)
+    try:
+        run_server(Gateway(args.state_dir))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

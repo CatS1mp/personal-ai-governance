@@ -15,6 +15,34 @@ py -3 scripts/export_cursor.py
 
 Khi tạo/sửa/gỡ chỉ dẫn bền vững: skill `instruction-governance`, rồi proposal → duyệt → registry + CHANGELOG → export.
 
+## Data Governance Gateway Mock MVP
+
+Tạo môi trường riêng trên Windows bằng Python 3.13 và chạy kiểm thử từ repo.
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe scripts/validate.py
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Để thử duyệt thủ công, dùng client MCP local khởi chạy lệnh dưới đây qua stdio với thư mục làm việc là repo. Cấu hình client cho phép chờ ít nhất 130 giây. SDK client trong suite đã được kiểm thử với giá trị này.
+
+```powershell
+.venv\Scripts\python.exe -m data_governance.gateway serve
+```
+
+Gọi `review_demo` với `{"scenario":"synthetic_baseline"}` hoặc `{"scenario":"synthetic_edge"}`. Trong một terminal riêng, lấy request ID từ tên file `<request-id>.request.json` trong `%LOCALAPPDATA%\PersonalAIGovernance\gateway`. Dùng cùng `--state-dir` cho cả hai lệnh nếu chọn thư mục local khác ngoài checkout.
+
+```powershell
+Get-ChildItem "$env:LOCALAPPDATA\PersonalAIGovernance\gateway" -Filter '*.request.json'
+.venv\Scripts\python.exe -m data_governance.gateway approve <request-id>
+```
+
+Kiểm tra payload tổng hợp và đích `mock-local` rồi gõ `APPROVE`. Yêu cầu chờ tối đa 120 giây. Một server giữ khóa ghi trong mỗi thư mục trạng thái. Server xử lý một yêu cầu tại một thời điểm, tối đa 10 lượt gọi provider mỗi phiên và 3 lượt trong 60 giây trượt. Timeout 5 giây vẫn tính quota. Restart đặt lại quota. Audit `audit.jsonl` chỉ lưu metadata, giữ tối đa 1 MiB và dừng dispatch khi đầy. Việc xử lý file đã đầy thuộc người vận hành.
+
+Demo cùng tài khoản Windows chỉ xác minh luồng chức năng. Agent có quyền ghi thư mục trạng thái có thể tự tạo bản duyệt. Gateway kiểm soát lời gọi qua tool của nó. Shell, trình duyệt, host và MCP khác có thể dùng đường mạng riêng. Mock chạy trong process và trả ý kiến tư vấn từ dữ liệu tổng hợp. Bật Jev thật cần đề xuất riêng và kiểm chứng quyền duyệt, credential và egress.
+
 ## Chưa làm (V2, cố ý bỏ MVP)
 
 Không tạo file/module cho các mục này cho đến khi có nhu cầu thật.
