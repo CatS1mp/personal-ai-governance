@@ -15,6 +15,10 @@
 - MVP: constitution, meta rule, instruction-governance, registry, template case/proposal, adapter Cursor, test lint/fixture.
 - Index legacy `external-live` (không copy nội dung).
 
+## 2026-12-17
+
+- PROP-20261217-01: hoãn ranh giới OS của Data Governance Gateway. Giữ mock cùng tài khoản trên checkout. Không tạo Windows user, không copy ProgramData, không đổi ACL/firewall/MCP. Mở lại khi có Jev hoặc secret.
+
 ## Data Governance Gateway Mock MVP — 2026-12-09
 
 - PROP-20261209-03 triển khai MCP stdio local, schema enum-only, duyệt CLI, quota và audit metadata cho Mock Provider. Bổ sung kiểm thử security và MCP protocol.

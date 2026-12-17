@@ -41,7 +41,7 @@ Get-ChildItem "$env:LOCALAPPDATA\PersonalAIGovernance\gateway" -Filter '*.reques
 
 Kiểm tra payload tổng hợp và đích `mock-local` rồi gõ `APPROVE`. Yêu cầu chờ tối đa 120 giây. Một server giữ khóa ghi trong mỗi thư mục trạng thái. Server xử lý một yêu cầu tại một thời điểm, tối đa 10 lượt gọi provider mỗi phiên và 3 lượt trong 60 giây trượt. Timeout 5 giây vẫn tính quota. Restart đặt lại quota. Audit `audit.jsonl` chỉ lưu metadata, giữ tối đa 1 MiB và dừng dispatch khi đầy. Việc xử lý file đã đầy thuộc người vận hành.
 
-Demo cùng tài khoản Windows chỉ xác minh luồng chức năng. Agent có quyền ghi thư mục trạng thái có thể tự tạo bản duyệt. Gateway kiểm soát lời gọi qua tool của nó. Shell, trình duyệt, host và MCP khác có thể dùng đường mạng riêng. Mock chạy trong process và trả ý kiến tư vấn từ dữ liệu tổng hợp. Bật Jev thật cần đề xuất riêng và kiểm chứng quyền duyệt, credential và egress.
+Demo cùng tài khoản Windows chỉ xác minh luồng chức năng. Agent có quyền ghi thư mục trạng thái có thể tự tạo bản duyệt. Gateway kiểm soát lời gọi qua tool của nó. Shell, trình duyệt, host và MCP khác có thể dùng đường mạng riêng. Mock chạy trong process và trả ý kiến tư vấn từ dữ liệu tổng hợp. PROP-20261217-01: hoãn ổ khóa OS; Agent không được bỏ duyệt trừ khi user cho phép trong phiên. Bật Jev thật cần đề xuất riêng (credential, egress, và cách ly OS nếu user muốn Windows chặn cả khi Agent cố).
 
 ## Chưa làm (V2, cố ý bỏ MVP)
 
