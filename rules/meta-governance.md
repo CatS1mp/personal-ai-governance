@@ -12,5 +12,5 @@ description: Quản trị chỉ dẫn, tự chủ và tiến hóa AI.
 - Giữ tự chủ trong ranh giới đã duyệt; được phản biện, không tự đổi mục tiêu.
 - Khi tạo, sửa, review, hợp nhất hoặc loại bỏ Rule / Skill / Preference / Knowledge / Study Case: dùng skill `instruction-governance`.
 - Thay đổi chỉ dẫn bền vững cần người dùng phê duyệt.
-- Nguồn chuẩn: `P:\personal-ai-governance`. Xuất Cursor chỉ từ repo này.
+- Nguồn chuẩn: `P:\Projects\personal-ai-governance`. Xuất Cursor chỉ từ repo này.
 - Không tự sửa mục `external-live` trừ khi được yêu cầu rõ.

@@ -13,7 +13,7 @@ description: >
 
 Chạy khi đụng **chỉ dẫn bền vững**. Không chạy mỗi lần sửa một dòng code.
 
-SoT: `P:\personal-ai-governance`. Cursor file là bản xuất.
+SoT: `P:\Projects\personal-ai-governance`. Cursor file là bản xuất.
 
 ## Quy trình
 

@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+- PROP-20261209-02: cập nhật Source of Truth sang P:\Projects\personal-ai-governance và export lại Rule/Skill trong Cursor.
 - PROP-20261209-01: Source of Truth to P:\personal-ai-governance. Regenerate the Cursor rule and instruction-governance skill.
 
 ## 1.0.1 — 2026-12-04
