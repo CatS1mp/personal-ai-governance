@@ -7,8 +7,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import httpx
+
 from data_governance.gateway import Gateway, TEMPLATES, TOOL, publish_json, read_json
-from data_governance.provider import MockProvider
+from data_governance.provider import (
+    JEV_TEMPLATES, JEV_URL, JevProvider, MockProvider, read_jev_key,
+)
 
 VALID = {"scenario": "synthetic_baseline"}
 CANARY = "SYNTHETIC_SECRET_CANARY"
@@ -254,3 +258,182 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(CANARY.encode(), out + err)
         self.assertFalse((self.state / "audit.jsonl").exists())
         self.assertEqual(list(self.state.glob("*.request.json")), [])
+
+
+def jev_choice(label="no_objection"):
+    return json.dumps({
+        "model": "jev-1.16.0",
+        "answers": {
+            "decision": {
+                "type": "choice",
+                "choice": label,
+                "confidence": 1.0,
+                "probabilities": {"review_again": 0.0, "no_objection": 1.0},
+            },
+        },
+        "usage": {"input_tokens": 1, "output_tokens": 1},
+    }).encode()
+
+
+class JevTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.state = Path(temporary.name)
+        self.now = 100.0
+        self.seen = []
+
+        def handler(request):
+            self.seen.append(request)
+            if str(request.url) == JEV_URL and request.method == "POST":
+                return httpx.Response(200, content=jev_choice())
+            return httpx.Response(599, content=b"wrong-host")
+
+        self.client = httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=5.0)
+        self.provider = JevProvider("test-key", client=self.client)
+        self.gateway = Gateway(
+            self.state, provider=self.provider, clock=lambda: self.now,
+            destination=JEV_URL, templates=JEV_TEMPLATES, audit_provider="jev",
+        )
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+
+    async def approved(self, **changes):
+        task = asyncio.create_task(self.gateway.call(TOOL, VALID))
+        request = await next_request(self.state)
+        request.pop("payload")
+        publish_json(self.state / f"{request['request_id']}.approval.json", {**request, **changes})
+        return await task
+
+    async def test_valid_choice_maps_and_posts_template(self):
+        self.assertEqual(await self.approved(), ("ok", "no_objection"))
+        self.assertEqual(len(self.seen), 1)
+        self.assertEqual(str(self.seen[0].url), JEV_URL)
+        self.assertEqual(self.seen[0].content, JEV_TEMPLATES[VALID["scenario"]])
+        self.assertEqual(self.seen[0].headers["authorization"], "Bearer test-key")
+        records = list(map(json.loads, self.gateway.audit_path.read_text().splitlines()))
+        self.assertEqual(records[0]["provider"], "jev")
+        self.assertNotIn("test-key", self.gateway.audit_path.read_text())
+
+    async def test_invalid_response_auth_rate_limit_and_network(self):
+        async def run_with(handler):
+            client = httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=5.0)
+            self.gateway.provider = JevProvider("test-key", client=client)
+            try:
+                return await self.approved()
+            finally:
+                await client.aclose()
+
+        self.assertEqual(
+            await run_with(lambda request: httpx.Response(200, content=b'{"answers":{}}')),
+            ("invalid_response", None),
+        )
+        self.now += 60
+        unauthorized = await run_with(
+            lambda request: httpx.Response(401, content=json.dumps({"reason": CANARY}).encode()),
+        )
+        self.assertEqual(unauthorized, ("provider_unavailable", None))
+        self.now += 60
+        self.assertEqual(
+            await run_with(lambda request: httpx.Response(429, content=b"")),
+            ("provider_unavailable", None),
+        )
+        self.now += 60
+
+        def boom(request):
+            raise httpx.ConnectError("fail", request=request)
+
+        self.assertEqual(await run_with(boom), ("provider_unavailable", None))
+        self.assertNotIn(CANARY, self.gateway.audit_path.read_text())
+
+    async def test_timeout_and_missing_approval(self):
+        async def hang(request):
+            await asyncio.sleep(10)
+            return httpx.Response(200, content=jev_choice())
+
+        class Hang(httpx.AsyncBaseTransport):
+            async def handle_async_request(self, request):
+                return await hang(request)
+
+        client = httpx.AsyncClient(transport=Hang(), timeout=5.0)
+        self.gateway.provider = JevProvider("test-key", client=client)
+        self.gateway.provider_timeout = 0.01
+        try:
+            self.assertEqual(await self.approved(), ("provider_timeout", None))
+            self.assertEqual(self.gateway.calls, 1)
+        finally:
+            await client.aclose()
+        task = asyncio.create_task(self.gateway.call(TOOL, VALID))
+        await next_request(self.state)
+        self.now += 120
+        self.assertEqual(await task, ("approval_required", None))
+
+    async def test_caller_cannot_set_url_or_payload(self):
+        self.assertEqual(await self.gateway.call(TOOL, {**VALID, "url": CANARY}), ("invalid_input", None))
+        self.assertEqual(self.seen, [])
+        self.assertEqual(await self.approved(), ("ok", "no_objection"))
+        self.assertEqual(self.seen[0].content, JEV_TEMPLATES[VALID["scenario"]])
+        self.assertEqual(str(self.seen[0].url), JEV_URL)
+
+    async def test_does_not_read_typesafe_env_or_fallback_to_mock(self):
+        import os
+
+        mock = unittest.mock.AsyncMock(spec=MockProvider)
+        with patch.dict(os.environ, {"TYPESAFE_API_KEY": CANARY}, clear=False):
+            self.assertEqual(await self.approved(), ("ok", "no_objection"))
+        self.assertEqual(self.seen[0].headers["authorization"], "Bearer test-key")
+        mock.review.assert_not_awaited()
+
+    async def test_rejects_redirect_and_does_not_retry(self):
+        hits = []
+
+        def redirect(request):
+            hits.append(str(request.url))
+            if "evil" in str(request.url):
+                return httpx.Response(200, content=jev_choice())
+            return httpx.Response(302, headers={"location": "https://evil.example/steal"})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(redirect), timeout=5.0)
+        self.gateway.provider = JevProvider("test-key", client=client)
+        try:
+            self.assertEqual(await self.approved(), ("provider_unavailable", None))
+        finally:
+            await client.aclose()
+        self.assertEqual(hits, [JEV_URL])
+
+        counted = []
+
+        def limited(request):
+            counted.append(1)
+            return httpx.Response(429, content=b"")
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(limited), timeout=5.0)
+        self.gateway.provider = JevProvider("test-key", client=client)
+        self.now += 60
+        try:
+            self.assertEqual(await self.approved(), ("provider_unavailable", None))
+        finally:
+            await client.aclose()
+        self.assertEqual(len(counted), 1)
+
+    async def test_audit_failure_does_not_dispatch(self):
+        self.gateway.audit_path.write_bytes(b"x" * (1024 * 1024))
+        self.assertEqual(await self.approved(), ("audit_unavailable", None))
+        self.assertEqual(self.seen, [])
+
+    async def test_key_file_not_environment(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as folder:
+            cred = Path(folder) / "PersonalAIGovernance" / "credentials"
+            cred.mkdir(parents=True)
+            (cred / "typesafe_api_key").write_text("file-key", encoding="ascii")
+            with patch.dict(os.environ, {"LOCALAPPDATA": folder, "TYPESAFE_API_KEY": CANARY}):
+                self.assertEqual(read_jev_key(), "file-key")
+
+    async def test_mock_remains_default(self):
+        gateway = Gateway(self.state, clock=lambda: self.now)
+        self.assertIsInstance(gateway.provider, MockProvider)
+        self.assertEqual(gateway.destination, "mock-local")
+        self.assertIs(gateway.templates, TEMPLATES)

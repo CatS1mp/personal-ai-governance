@@ -13,7 +13,7 @@ import sys
 from time import monotonic
 from uuid import RFC_4122, UUID, uuid4
 
-from .provider import MockProvider
+from .provider import JEV_TEMPLATES, JEV_URL, JevProvider, MockProvider, read_jev_key
 
 TOOL = "review_demo"
 DESTINATION = "mock-local"
@@ -33,12 +33,12 @@ AUDIT_LIMIT = 1024 * 1024
 CHECKOUT = Path(__file__).resolve().parents[1]
 
 
-def approval_binding(request_id, nonce, payload):
+def approval_binding(request_id, nonce, payload, destination=DESTINATION):
     return {
         "request_id": request_id,
         "nonce": nonce,
         "sha256": sha256(payload).hexdigest(),
-        "destination": DESTINATION,
+        "destination": destination,
         "policy_version": POLICY_VERSION,
     }
 
@@ -69,18 +69,18 @@ def publish_json(path, data):
         temporary.unlink(missing_ok=True)
 
 
-def approval_cli(state, request_id):
+def approval_cli(state, request_id, *, destination=DESTINATION, templates=TEMPLATES):
     try:
         identifier = UUID(request_id)
         if str(identifier) != request_id or identifier.variant != RFC_4122 or identifier.version != 4:
             return False
         request = read_json(state / f"{request_id}.request.json")
         payload = request.pop("payload").encode("ascii")
-        expected = approval_binding(request_id, request["nonce"], payload)
-        if request != expected or payload not in TEMPLATES.values():
+        expected = approval_binding(request_id, request["nonce"], payload, destination)
+        if request != expected or payload not in templates.values():
             return False
         print(json.dumps({**expected, "payload": payload.decode("ascii")}, indent=2))
-        if input("Type APPROVE to send these bytes to the local mock: ") != "APPROVE":
+        if input("Type APPROVE to send these bytes: ") != "APPROVE":
             return False
         publish_json(state / f"{request_id}.approval.json", expected)
         return True
@@ -89,12 +89,16 @@ def approval_cli(state, request_id):
 
 
 class Gateway:
-    def __init__(self, state, *, provider=None, clock=monotonic):
+    def __init__(self, state, *, provider=None, clock=monotonic, destination=DESTINATION,
+                 templates=None, audit_provider=None):
         self.state = state.resolve()
         if self.state.is_relative_to(CHECKOUT):
             raise ValueError("Runtime state must be outside the Git checkout")
         self.state.mkdir(parents=True, exist_ok=True)
         self.provider = MockProvider() if provider is None else provider
+        self.destination = destination
+        self.templates = TEMPLATES if templates is None else templates
+        self.audit_provider = DESTINATION if audit_provider is None else audit_provider
         self.clock = clock
         self.approval_timeout = 120
         self.provider_timeout = 5
@@ -110,7 +114,7 @@ class Gateway:
             "request_id": request_id,
             "event": event,
             "outcome": outcome,
-            "provider": DESTINATION,
+            "provider": self.audit_provider,
             "attempt": attempt,
         }
         line = (json.dumps(record, separators=(",", ":")) + "\n").encode("ascii")
@@ -179,13 +183,13 @@ class Gateway:
         if type(arguments) is not dict or arguments.keys() != {"scenario"}:
             return "invalid_input", None
         scenario = arguments["scenario"]
-        if type(scenario) is not str or scenario not in TEMPLATES:
+        if type(scenario) is not str or scenario not in self.templates:
             return "invalid_input", None
         if self.busy:
             return "busy", None
         self.busy = True
         try:
-            return await self.review(TEMPLATES[scenario])
+            return await self.review(self.templates[scenario])
         finally:
             self.busy = False
 
@@ -201,12 +205,12 @@ class Gateway:
 
         request_id = str(uuid4())
         nonce = uuid4().hex
-        binding = approval_binding(request_id, nonce, payload)
+        binding = approval_binding(request_id, nonce, payload, self.destination)
         try:
             if not await self.approve(binding, payload):
                 return "approval_required", None
             # Check the exact immutable bytes again immediately before dispatch.
-            if binding != approval_binding(request_id, nonce, payload):
+            if binding != approval_binding(request_id, nonce, payload, self.destination):
                 return "approval_required", None
         except (OSError, ValueError, RecursionError):
             return "approval_required", None
@@ -317,24 +321,37 @@ def run_server(gateway):
         asyncio.run(serve(gateway))
 
 
+def select_policy(name):
+    if name == "mock":
+        return DESTINATION, TEMPLATES, DESTINATION
+    return JEV_URL, JEV_TEMPLATES, "jev"
+
+
 def main():
     default_state = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "PersonalAIGovernance" / "gateway"
     parser = argparse.ArgumentParser()
     parser.add_argument("--state-dir", type=Path, default=default_state)
+    parser.add_argument("--provider", choices=("mock", "jev"), default="mock")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve")
     commands.add_parser("approve").add_argument("request_id")
     args = parser.parse_args()
+    destination, templates, audit_provider = select_policy(args.provider)
     if args.command == "approve":
         state = args.state_dir.resolve()
-        if state.is_relative_to(CHECKOUT) or not approval_cli(state, args.request_id):
+        granted = approval_cli(state, args.request_id, destination=destination, templates=templates)
+        if state.is_relative_to(CHECKOUT) or not granted:
             print("Approval not granted")
             return 1
         return 0
+    provider = MockProvider() if args.provider == "mock" else JevProvider(read_jev_key())
     # SDK parse/validation diagnostics can include original protocol input.
     logging.disable(logging.CRITICAL)
     try:
-        run_server(Gateway(args.state_dir))
+        run_server(Gateway(
+            args.state_dir, provider=provider, destination=destination,
+            templates=templates, audit_provider=audit_provider,
+        ))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return 1
     return 0

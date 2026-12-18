@@ -17,6 +17,7 @@
 
 ## 2026-12-17
 
+- PROP-20261217-02: adapter Jev (TypeSafe https) sau Gateway. Mock mặc định. Chọn `--provider jev` lúc chạy. Key file local, không gọi API thật trong test (máy giả).
 - PROP-20261217-01: hoãn ranh giới OS của Data Governance Gateway. Giữ mock cùng tài khoản trên checkout. Không tạo Windows user, không copy ProgramData, không đổi ACL/firewall/MCP. Mở lại khi có Jev hoặc secret.
 
 ## Data Governance Gateway Mock MVP — 2026-12-09
