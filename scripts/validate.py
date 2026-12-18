@@ -104,7 +104,11 @@ def resolve_conflict(a: dict, b: dict, *, task_override: bool = False) -> dict:
 
 
 def _skip_path_exists(path: str, status: str) -> bool:
-    return path.startswith("cursor-settings/") or status == "deprecated"
+    return (
+        path.startswith("cursor-settings/")
+        or path.startswith("cursor-user-rule/")
+        or status == "deprecated"
+    )
 
 
 def validate_registry(root: Path | None = None) -> list[str]:

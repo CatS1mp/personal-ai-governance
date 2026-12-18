@@ -38,7 +38,8 @@ items:
     scope:
       domains: [software-engineering]
       projects: ["*"]
-    path: cursor-settings/user-rule/11338388
+    # Cursor User Rule trên máy; không có file trong Git. Id của Cursor.
+    path: cursor-user-rule/11338388
 
   - id: PREF-USER-NO-YAPPING-001
     kind: preference
@@ -48,7 +49,8 @@ items:
     scope:
       domains: [communication]
       projects: ["*"]
-    path: cursor-settings/user-rule/10393497
+    # Cursor User Rule trên máy; không có file trong Git. Id của Cursor.
+    path: cursor-user-rule/10393497
 
   - id: RULE-STUDY-CASES-INDEX-001
     kind: rule
@@ -67,8 +69,8 @@ items:
     strength: L2
     scope:
       domains: [software-engineering]
-      projects: ["*"]
-    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+      projects: [PHF]
+    path: P:/Projects/PHF-HiAI/.cursor/skills/study-cases/SKILL.md
 
   - id: CASE-PHF-1214-001
     kind: case
@@ -78,7 +80,7 @@ items:
     scope:
       domains: [software-engineering]
       projects: [PHF]
-    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+    path: P:/Projects/PHF-HiAI/.cursor/skills/study-cases/SKILL.md
     related: [RULE-STUDY-CASES-INDEX-001, CASE-PHF-1215-001]
 
   - id: CASE-PHF-1215-001
@@ -89,7 +91,7 @@ items:
     scope:
       domains: [software-engineering]
       projects: [PHF]
-    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+    path: P:/Projects/PHF-HiAI/.cursor/skills/study-cases/SKILL.md
     related: [RULE-STUDY-CASES-INDEX-001, CASE-PHF-1214-001]
 
   - id: CASE-PHF-1217-001
@@ -100,7 +102,7 @@ items:
     scope:
       domains: [software-engineering]
       projects: [PHF]
-    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+    path: P:/Projects/PHF-HiAI/.cursor/skills/study-cases/SKILL.md
     related: [RULE-STUDY-CASES-INDEX-001]
 
   - id: CASE-PHF-1219-001
@@ -111,7 +113,7 @@ items:
     scope:
       domains: [software-engineering]
       projects: [PHF]
-    path: C:/Users/ADMIN/.cursor/skills/study-cases/SKILL.md
+    path: P:/Projects/PHF-HiAI/.cursor/skills/study-cases/SKILL.md
     related: [RULE-STUDY-CASES-INDEX-001]
 
   - id: SKILL-PHF-PR-VIA-GH-001
@@ -122,7 +124,7 @@ items:
     scope:
       domains: [software-engineering]
       projects: [PHF]
-    path: C:/Users/ADMIN/.cursor/skills/phf-pr-via-gh/SKILL.md
+    path: P:/Projects/PHF-HiAI/.cursor/skills/phf-pr-via-gh/SKILL.md
 
   - id: SKILL-UI-UX-001
     kind: skill
@@ -212,4 +214,4 @@ items:
     scope:
       domains: [software-engineering]
       projects: [VAO]
-    path: C:/Users/ADMIN/.cursor/skills/vao-multi-repo-ship/SKILL.md
+    path: P:/Projects/VAO-HIAI/.cursor/skills/vao-multi-repo-ship/SKILL.md

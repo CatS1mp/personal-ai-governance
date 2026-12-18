@@ -32,4 +32,4 @@ Chỉ dẫn mới phải nêu cách **fail** nếu vô dụng.
 
 Đo thêm: recurrence, false constraint, context có liên quan.
 
-Chạy: `python scripts/validate.py`, fixture trong `evaluations/fixtures/`, golden `evaluations/cases/golden-mvp.md`. Không tối ưu chỉ dẫn bằng cách phá L0.
+Người vận hành đo hiệu quả chỉ dẫn bằng protocol `evaluations/cases/golden-mvp.md`. Bước đó đứng **cuối** chuỗi `validate.py` → unittest → `eval_golden.py`. Không tối ưu chỉ dẫn bằng cách phá L0.

@@ -2,7 +2,7 @@
 
 Kho tri thức và quản trị AI cá nhân, độc lập model/nhà cung cấp.
 
-Nguồn chuẩn: repo này. File Cursor là bản xuất. Không sửa Rule/Skill `external-live` từ đây.
+Nguồn chuẩn: repo này. Cursor User map tới file trong repo (không copy meta/skill SoT). Không sửa Rule/Skill `external-live` từ đây.
 
 ## Dùng
 
@@ -10,10 +10,11 @@ Nguồn chuẩn: repo này. File Cursor là bản xuất. Không sửa Rule/Skil
 py -3 -m pip install -r requirements.txt
 py -3 scripts/validate.py
 py -3 -m unittest tests.test_governance
+py -3 scripts/eval_golden.py
 py -3 scripts/export_cursor.py
 ```
 
-Khi tạo/sửa/gỡ chỉ dẫn bền vững: skill `instruction-governance`, rồi proposal → duyệt → registry + CHANGELOG → export.
+Khi tạo/sửa/gỡ chỉ dẫn bền vững: skill `instruction-governance`, rồi proposal → duyệt → registry + CHANGELOG → `python scripts/export_cursor.py` (map User Cursor tới Git).
 
 ## Data Governance Gateway Mock MVP
 
@@ -24,6 +25,7 @@ py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe scripts/validate.py
 .venv\Scripts\python.exe -m unittest discover -s tests -v
+.venv\Scripts\python.exe scripts/eval_golden.py
 ```
 
 Để thử duyệt thủ công, dùng client MCP local khởi chạy lệnh dưới đây qua stdio với thư mục làm việc là repo. Cấu hình client cho phép chờ ít nhất 130 giây. SDK client trong suite đã được kiểm thử với giá trị này.
@@ -50,6 +52,21 @@ Jev (TypeSafe) mặc định tắt. Test dùng máy giả, không gọi API. Khi
 ```
 
 Cùng `--provider jev` khi `approve`. Cùng tài khoản Windows, Agent có thể đọc file key nếu phiên được phép đọc. Không commit file đó.
+
+Smoke 2026-12-18: một lần `synthetic_baseline` qua Gateway, audit `ok` / `attempt=1`.
+
+### Cursor MCP (User Scope)
+
+Gateway đăng ký một lần trong `%USERPROFILE%\.cursor\mcp.json`, dùng cho mọi project. Source code vẫn là repo này. Cursor đang `--provider jev`. MCP chỉ **mở cửa** tool `review_demo`; Agent không bị bắt buộc gọi Gateway. Mock PASS rồi Jev PASS 2026-12-18 (`synthetic_baseline`, audit `jev` / `ok` / `attempt=1`).
+
+Duyệt terminal riêng, cùng `--provider` với serve:
+
+```powershell
+Get-ChildItem "$env:LOCALAPPDATA\PersonalAIGovernance\gateway" -Filter *.request.json
+.\.venv\Scripts\python.exe -m data_governance.gateway --provider jev approve <request-id>
+```
+
+Rollback mock: trong block `data-governance-gateway` đổi `"jev"` thành `"mock"`, reload MCP. Bản sao `mcp.json.bak-*` trong `%USERPROFILE%\.cursor`, không đưa vào Git. Không xóa codegraph, stitch, github. Xóa hẳn Gateway: xóa đúng block `data-governance-gateway`.
 
 ## Chưa làm (V2, cố ý bỏ MVP)
 

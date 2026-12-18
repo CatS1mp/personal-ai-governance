@@ -1,13 +1,13 @@
 # AGENTS
 
-SoT: repo này. Cursor copy là derived.
+SoT: repo này. Cursor User map (junction/symlink) tới file trong repo; không copy nội dung.
 
 - L0: `governance/constitution.md`
 - Điều phối ngắn: `rules/meta-governance.md`
 - CRUD chỉ dẫn: skill `instruction-governance`
 - Chỉ mục: `governance/registry.yaml`
 - Case mới: `knowledge/study-cases/_template.md`
-- Đổi bền vững: `governance/proposals/_template.md` → user duyệt → CHANGELOG → `python scripts/export_cursor.py`
+- Đổi bền vững: `governance/proposals/_template.md` → user duyệt → CHANGELOG → `python scripts/export_cursor.py` (tạo/kiểm map, không copy) → eval: `validate.py`, unittest, **cuối** `eval_golden.py` + protocol T01–T08
 
 Không nhồi constitution/registry vào alwaysApply. Case = evidence có điều kiện. `external-live` không ghi đè.
 

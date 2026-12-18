@@ -2,15 +2,14 @@
 from __future__ import annotations
 
 import argparse
-import re
-import shutil
+import os
+import subprocess
 import sys
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n*", re.DOTALL)
 
 
 def load_yaml(path: Path):
@@ -31,7 +30,7 @@ def protected_paths(registry: dict) -> list[Path]:
         if item.get("status") != "external-live":
             continue
         path = str(item.get("path") or "")
-        if path.startswith("cursor-settings/") or not path:
+        if path.startswith("cursor-settings/") or path.startswith("cursor-user-rule/") or not path:
             continue
         out.append(Path(path))
     return out
@@ -56,15 +55,75 @@ def overlaps_protected(dest: Path, protected: list[Path]) -> Path | None:
     return None
 
 
-def to_always_apply_mdc(text: str, description: str) -> str:
-    body = FRONTMATTER_RE.sub("", text, count=1).lstrip()
-    return (
-        "---\n"
-        f"description: {description}\n"
-        "alwaysApply: true\n"
-        "---\n\n"
-        f"{body}"
+def frontmatter(path: Path) -> dict:
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith("---"):
+        return {}
+    parts = text.split("---", 2)
+    if len(parts) < 3:
+        return {}
+    data = yaml.safe_load(parts[1]) or {}
+    return data if isinstance(data, dict) else {}
+
+
+def is_map(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def remove_map_or_copy(path: Path) -> None:
+    if is_map(path):
+        path.unlink()
+        return
+    if not path.exists():
+        return
+    if path.is_dir():
+        import shutil
+
+        shutil.rmtree(path)
+        return
+    path.unlink()
+
+
+def link_file(source: Path, dest: Path) -> str:
+    source = source.resolve()
+    try:
+        os.symlink(source, dest, target_is_directory=False)
+        return "symlink"
+    except OSError:
+        completed = subprocess.run(
+            ["cmd", "/c", "mklink", str(dest), str(source)],
+            capture_output=True,
+            text=True,
+        )
+        if completed.returncode == 0:
+            return "symlink"
+        import shutil
+
+        shutil.copyfile(source, dest)
+        return "copy-fallback"
+
+
+def link_tree(source: Path, dest: Path) -> None:
+    source = source.resolve()
+    completed = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(dest), str(source)],
+        capture_output=True,
+        text=True,
     )
+    if completed.returncode != 0:
+        try:
+            os.symlink(source, dest, target_is_directory=True)
+        except OSError as error:
+            raise SystemExit(f"junction failed: {dest} -> {source}: {completed.stderr.strip() or error}") from error
+
+
+def maps_to(dest: Path, source: Path) -> bool:
+    if not is_map(dest):
+        return False
+    try:
+        return dest.resolve() == source.resolve()
+    except OSError:
+        return False
 
 
 def export_item(repo: Path, dest_root: Path, item: dict, protected: list[Path], dry_run: bool) -> str:
@@ -80,17 +139,22 @@ def export_item(repo: Path, dest_root: Path, item: dict, protected: list[Path], 
     if dry_run:
         return action
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if transform == "alwaysApply":
-        text = source.read_text(encoding="utf-8")
-        dest.write_text(
-            to_always_apply_mdc(text, item["description"]),
-            encoding="utf-8",
-            newline="\n",
-        )
-    elif transform == "copy-tree":
-        if dest.exists():
-            shutil.rmtree(dest)
-        shutil.copytree(source, dest)
+    if transform == "map":
+        if frontmatter(source).get("alwaysApply") is not True:
+            raise SystemExit(f"source missing alwaysApply: true: {source}")
+        if maps_to(dest, source):
+            return action
+        if dest.is_file() and not is_map(dest) and dest.read_bytes() == source.read_bytes():
+            return f"{action} copy-fallback"
+        remove_map_or_copy(dest)
+        kind = link_file(source, dest)
+        if kind == "copy-fallback":
+            return f"{action} copy-fallback"
+    elif transform == "map-tree":
+        if maps_to(dest, source):
+            return action
+        remove_map_or_copy(dest)
+        link_tree(source, dest)
     else:
         raise SystemExit(f"unknown transform: {transform}")
     return action

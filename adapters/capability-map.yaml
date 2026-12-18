@@ -16,3 +16,6 @@ cursor:
   adapter_loss:
     - Policy resolver chỉ là markdown + script, không phải hard gate Cursor
     - Case không được nạp theo similarity tự động
+    - User Rule/Skill SoT là junction/symlink vào Git PAG; host vẫn nạp text, không đọc registry
+    - Gateway/review_demo không bắt buộc; Cursor không đọc registry.yaml
+    - Skill PHF/VAO nằm project `.cursor/skills`, không User catalog

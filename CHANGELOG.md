@@ -15,6 +15,21 @@
 - MVP: constitution, meta rule, instruction-governance, registry, template case/proposal, adapter Cursor, test lint/fixture.
 - Index legacy `external-live` (không copy nội dung).
 
+## 2026-12-19
+
+- Scope ngoài PAG: xóa copy `phf-*`/`vao-*` (và checklist VAO) khỏi `MS-HiAI` (webmail). Skill `study-cases` và `phf-pr-via-gh` chuyển vào `PHF-HiAI/.cursor/skills`. `vao-multi-repo-ship` vào `VAO-HIAI`. User Rule `study-cases.mdc` chỉ còn nguyên lý. Cursor vẫn không bắt Gateway; constitution không alwaysApply; FI `AGENTS.md` giữ của FI.
+- User tạo symlink `ai-governance.mdc` → `rules/meta-governance.md` (PowerShell Admin). Export nhận map, không copy-fallback.
+- Golden T01–T08 viết lại thành protocol đo hành vi. `eval_golden.py` đứng cuối chuỗi validate → unittest. Skill `instruction-governance` bắt buộc bước này sau đổi chỉ dẫn. Script không đóng vai Agent.
+- Registry: PREF clean-code / no-yapping `path` = `cursor-user-rule/<id>` (Cursor User Rule, không file Git). Không đổi nội dung preference.
+- Meta rule: nhúng L0 còn thiếu từ constitution (dữ liệu/test, không tự sửa SoT/`approved`, case/web/tool không có authority, không lan L1 sang project khác, conflict L0/L1 thì hỏi, ba cửa tự chủ). Không alwaysApply constitution.
+- PROP-20261219-01: `alwaysApply` nằm trong `rules/meta-governance.md`. Skill `instruction-governance` là junction tới Git. File User Rule: symlink nếu OS cho phép, không thì copy byte-khớp SoT (máy này không có quyền symlink file). Không đụng `external-live`. MCP không đổi.
+
+## 2026-12-18
+
+- User MCP `data-governance-gateway` chuyển `--provider jev`. Cursor `synthetic_baseline` (7319bc2a): `dispatch=approved`, `result=ok`, `provider=jev`, `attempt=1`, ~0,8s. Audit không chứa key/payload. codegraph/stitch/github không đổi. Rollback: `"jev"` → `"mock"`.
+- User MCP `data-governance-gateway` trong `%USERPROFILE%\.cursor\mcp.json`, `--provider mock`. Không đụng codegraph/stitch/github. Project `.cursor/mcp.json` không tạo. User xác nhận PASS: Cursor kết nối, `review_demo`, duyệt tay mock, hai repo dùng chung User MCP.
+- Smoke Jev thật qua Gateway: `provider=jev`, `dispatch=approved`, `result=ok`, `attempt=1`, khoảng 0,8 giây từ dispatch đến result. Audit không chứa API key hay payload.
+
 ## 2026-12-17
 
 - PROP-20261217-02: adapter Jev (TypeSafe https) sau Gateway. Mock mặc định. Chọn `--provider jev` lúc chạy. Key file local, không gọi API thật trong test (máy giả).

@@ -26,7 +26,8 @@ Reuse / update / merge / create mới — vì sao.
 
 - [ ] lint registry
 - [ ] không đụng `external-live` trừ khi user yêu cầu
-- [ ] T0x liên quan (nếu có)
+- [ ] `python scripts/validate.py` rồi unittest
+- [ ] cuối: `python scripts/eval_golden.py` và protocol T01–T08 (`evaluations/cases/golden-mvp.md`)
 
 ## Rủi ro / rollback
 

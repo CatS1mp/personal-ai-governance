@@ -2,8 +2,8 @@ cursor_user_dir: "~/.cursor"
 items:
   - source: rules/meta-governance.md
     dest: rules/ai-governance.mdc
-    transform: alwaysApply
+    transform: map
     description: Quản trị chỉ dẫn, tự chủ và tiến hóa AI.
   - source: skills/instruction-governance
     dest: skills/instruction-governance
-    transform: copy-tree
+    transform: map-tree
