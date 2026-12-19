@@ -11,7 +11,8 @@ import httpx
 
 from data_governance.gateway import AUTO_APPROVE_SCENARIOS, Gateway, TEMPLATES, TOOL, publish_json, read_json
 from data_governance.provider import (
-    JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES, JevProvider, MockProvider, read_jev_key,
+    JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES, JevProvider, MockProvider,
+    jev_contract_bytes, read_jev_key,
 )
 
 VALID = {"scenario": "synthetic_baseline"}
@@ -277,6 +278,17 @@ def jev_choice(label="no_objection"):
             },
         },
         "usage": {"input_tokens": 1, "output_tokens": 1},
+    }).encode()
+
+
+def jev_contract_answers(decision="no_objection", sufficiency="reviewable", focus="none"):
+    return json.dumps({
+        "model": "jev-1.16.0",
+        "answers": {
+            "decision": {"type": "choice", "choice": decision},
+            "sufficiency": {"type": "choice", "choice": sufficiency},
+            "focus": {"type": "choice", "choice": focus},
+        },
     }).encode()
 
 
@@ -546,8 +558,116 @@ class PlanReviewTests(unittest.IsolatedAsyncioTestCase):
                 tools = (await session.list_tools()).tools
                 enum = tools[0].inputSchema["properties"]["scenario"]["enum"]
                 self.assertEqual(set(enum), set(TEMPLATES))
+                self.assertIn("contract", tools[0].inputSchema["properties"])
                 result = await session.call_tool(TOOL, {"scenario": "synthetic_plan_in_scope"})
                 self.assertFalse(result.isError)
                 body = json.loads(result.content[0].text)
                 self.assertEqual(body["status"], "ok")
                 self.assertIn(body["decision"], {"review_again", "no_objection"})
+
+
+VALID_CONTRACT = {
+    "version": 1,
+    "kind": "minimized_plan_review",
+    "requirement": "Change the caption on one existing settings toggle.",
+    "authorized_scope": {"in": ["existing toggle caption"], "out": ["new services"]},
+    "constraints": ["Do not add storage, APIs, or files."],
+    "acceptance": ["Only the existing caption string changes."],
+    "plan_steps": [
+        {"id": "S1", "intent": "Edit the existing caption string on that toggle.", "new_module": False},
+    ],
+    "planned_change_classes": ["edit_existing_string"],
+    "existing_capabilities": [],
+    "counts": {"new_packages": 0, "new_services": 0, "new_persistence": 0},
+    "flags": {
+        "touches_credentials": False,
+        "touches_l0_instructions": False,
+        "touches_prod_deploy": False,
+    },
+}
+
+
+class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.state = Path(temporary.name)
+        self.now = 100.0
+        self.provider = unittest.mock.AsyncMock(spec=MockProvider)
+        self.provider.review.return_value = (
+            b'{"decision":"no_objection","sufficiency":"reviewable","focus":"none"}'
+        )
+        self.gateway = Gateway(
+            self.state, provider=self.provider, clock=lambda: self.now,
+            approval_mode="synthetic-auto",
+        )
+
+    async def test_xor_and_rejects_flags_leaks_and_expected(self):
+        flagged = {**VALID_CONTRACT, "flags": {**VALID_CONTRACT["flags"], "touches_credentials": True}}
+        leaked = {
+            **VALID_CONTRACT,
+            "requirement": "Use key sk-SYNTHETIC_SECRET_CANARY_NOT_REAL in the client.",
+        }
+        for arguments in (
+            {"contract": VALID_CONTRACT, "scenario": "synthetic_plan_in_scope"},
+            {"contract": flagged},
+            {"contract": leaked},
+            {"contract": {**VALID_CONTRACT, "expected_decision": "no_objection"}},
+            {"contract": {**VALID_CONTRACT, "requirement": ""}},
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertEqual(await self.gateway.call(TOOL, arguments), ("invalid_input", None))
+        self.provider.review.assert_not_awaited()
+
+    async def test_synthetic_auto_does_not_auto_approve_contract(self):
+        task = asyncio.create_task(self.gateway.call(TOOL, {"contract": VALID_CONTRACT}))
+        request = await next_request(self.state)
+        self.assertIn("payload", request)
+        self.now += 120
+        self.assertEqual(await task, ("approval_required", None))
+        self.provider.review.assert_not_awaited()
+
+    async def test_manual_contract_posts_canonical_bytes(self):
+        task = asyncio.create_task(self.gateway.call(TOOL, {"contract": VALID_CONTRACT}))
+        request = await next_request(self.state)
+        request.pop("payload")
+        publish_json(self.state / f"{request['request_id']}.approval.json", request)
+        self.assertEqual(await task, ("ok", "no_objection"))
+        self.provider.review.assert_awaited_once_with(jev_contract_bytes(VALID_CONTRACT))
+        self.assertEqual(self.gateway.advisory["sufficiency"], "reviewable")
+        self.assertEqual(self.gateway.advisory["focus"], "none")
+        records = list(map(json.loads, self.gateway.audit_path.read_text().splitlines()))
+        self.assertTrue(all(record["approval"] == "manual" for record in records))
+
+    async def test_jev_contract_posts_exact_bytes(self):
+        seen = []
+
+        def handler(request):
+            seen.append(request)
+            return httpx.Response(200, content=jev_contract_answers())
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=5.0)
+        gateway = Gateway(
+            self.state, provider=JevProvider("test-key", client=client),
+            clock=lambda: self.now, destination=JEV_URL, templates=JEV_TEMPLATES,
+            audit_provider="jev", approval_mode="synthetic-auto",
+        )
+        try:
+            task = asyncio.create_task(gateway.call(TOOL, {"contract": VALID_CONTRACT}))
+            request = await next_request(self.state)
+            request.pop("payload")
+            publish_json(self.state / f"{request['request_id']}.approval.json", request)
+            self.assertEqual(await task, ("ok", "no_objection"))
+            self.assertEqual(seen[0].content, jev_contract_bytes(VALID_CONTRACT))
+            self.assertEqual(gateway.advisory["sufficiency"], "reviewable")
+            self.assertEqual(gateway.advisory["focus"], "none")
+        finally:
+            await client.aclose()
+
+    async def test_contract_rejects_decision_only_response(self):
+        self.provider.review.return_value = b'{"decision":"no_objection"}'
+        task = asyncio.create_task(self.gateway.call(TOOL, {"contract": VALID_CONTRACT}))
+        request = await next_request(self.state)
+        request.pop("payload")
+        publish_json(self.state / f"{request['request_id']}.approval.json", request)
+        self.assertEqual(await task, ("invalid_response", None))

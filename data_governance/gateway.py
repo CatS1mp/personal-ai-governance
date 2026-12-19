@@ -14,7 +14,9 @@ from time import monotonic
 from uuid import RFC_4122, UUID, uuid4
 
 from .provider import (
-    JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES, JevProvider, MockProvider, read_jev_key,
+    JEV_FOCUS, JEV_SUFFICIENCY, JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES,
+    JevProvider, MockProvider, jev_contract_bytes, parse_contract_payload,
+    read_jev_key,
 )
 
 TOOL = "review_demo"
@@ -33,8 +35,10 @@ for _name, (_requirement, _plan) in PLAN_FIXTURES.items():
 AUTO_APPROVE_SCENARIOS = frozenset(PLAN_FIXTURES)
 SCHEMA = {
     "type": "object",
-    "properties": {"scenario": {"type": "string", "enum": list(TEMPLATES)}},
-    "required": ["scenario"],
+    "properties": {
+        "scenario": {"type": "string", "enum": list(TEMPLATES)},
+        "contract": {"type": "object"},
+    },
     "additionalProperties": False,
 }
 DECISIONS = {"review_again", "no_objection"}
@@ -54,8 +58,8 @@ def approval_binding(request_id, nonce, payload, destination=DESTINATION):
 
 def read_json(path):
     with path.open("rb") as file:
-        raw = file.read(4097)
-    if len(raw) > 4096:
+        raw = file.read(32769)
+    if len(raw) > 32768:
         raise ValueError("approval record too large")
     return json.loads(raw, object_pairs_hook=unique_object)
 
@@ -86,8 +90,10 @@ def approval_cli(state, request_id, *, destination=DESTINATION, templates=TEMPLA
         request = read_json(state / f"{request_id}.request.json")
         payload = request.pop("payload").encode("ascii")
         expected = approval_binding(request_id, request["nonce"], payload, destination)
-        if request != expected or payload not in templates.values():
+        if request != expected:
             return False
+        if payload not in templates.values():
+            parse_contract_payload(payload)
         print(json.dumps({**expected, "payload": payload.decode("ascii")}, indent=2))
         if input("Type APPROVE to send these bytes: ") != "APPROVE":
             return False
@@ -122,6 +128,7 @@ class Gateway:
         self.recent_calls = deque()
         self.pending_audit = None
         self.approval_kind = "manual"
+        self.advisory = {}
         self.audit_path = self.state / "audit.jsonl"
 
     def audit(self, request_id, event, outcome, attempt):
@@ -167,9 +174,13 @@ class Gateway:
             raise ValueError("invalid audit event")
 
     async def approve(self, binding, payload):
-        if payload not in self.templates.values():
-            return False
-        if self.approval_mode == "synthetic-auto" and payload in self.auto_payloads:
+        templated = payload in self.templates.values()
+        if not templated:
+            try:
+                parse_contract_payload(payload)
+            except (ValueError, TypeError, KeyError, RecursionError):
+                return False
+        elif self.approval_mode == "synthetic-auto" and payload in self.auto_payloads:
             self.approval_kind = "policy"
             return True
         self.approval_kind = "manual"
@@ -203,16 +214,27 @@ class Gateway:
     async def call(self, name, arguments):
         if name != TOOL:
             return "denied", None
-        if type(arguments) is not dict or arguments.keys() != {"scenario"}:
+        self.advisory = {}
+        if type(arguments) is not dict:
             return "invalid_input", None
-        scenario = arguments["scenario"]
-        if type(scenario) is not str or scenario not in self.templates:
+        keys = arguments.keys()
+        if keys == {"scenario"}:
+            scenario = arguments["scenario"]
+            if type(scenario) is not str or scenario not in self.templates:
+                return "invalid_input", None
+            payload = self.templates[scenario]
+        elif keys == {"contract"}:
+            try:
+                payload = jev_contract_bytes(arguments["contract"])
+            except (ValueError, TypeError, KeyError, RecursionError):
+                return "invalid_input", None
+        else:
             return "invalid_input", None
         if self.busy:
             return "busy", None
         self.busy = True
         try:
-            return await self.review(self.templates[scenario])
+            return await self.review(payload)
         finally:
             self.busy = False
 
@@ -248,7 +270,22 @@ class Gateway:
         try:
             async with asyncio.timeout(self.provider_timeout):
                 response = await self.provider.review(payload)
-            decision = validate_response(response)
+            labels = validate_response(response)
+            contract = False
+            try:
+                parse_contract_payload(payload)
+                contract = True
+            except (ValueError, TypeError, KeyError, RecursionError):
+                pass
+            if labels is None:
+                decision = None
+            elif contract and set(labels) != {"decision", "sufficiency", "focus"}:
+                decision = None
+            elif not contract and set(labels) != {"decision"}:
+                decision = None
+            else:
+                decision = labels["decision"]
+                self.advisory = labels
             outcome = "ok" if decision is not None else "invalid_response"
         except TimeoutError:
             outcome = "provider_timeout"
@@ -273,14 +310,24 @@ def validate_response(response):
     if type(response) is not bytes or len(response) > 1024:
         return None
     try:
-        pairs = json.loads(response, object_pairs_hook=list)
+        data = json.loads(response, object_pairs_hook=unique_object)
     except (ValueError, RecursionError):
         return None
-    if type(pairs) is not list or len(pairs) != 1 or type(pairs[0]) is not tuple:
+    if type(data) is not dict:
         return None
-    key, decision = pairs[0]
-    if key == "decision" and type(decision) is str and decision in DECISIONS:
-        return decision
+    decision = data.get("decision")
+    if type(decision) is not str or decision not in DECISIONS:
+        return None
+    if set(data) == {"decision"}:
+        return data
+    if set(data) == {"decision", "sufficiency", "focus"}:
+        if data["sufficiency"] not in JEV_SUFFICIENCY:
+            return None
+        if data["focus"] not in JEV_FOCUS:
+            return None
+        if type(data["sufficiency"]) is not str or type(data["focus"]) is not str:
+            return None
+        return data
     return None
 
 
@@ -293,7 +340,11 @@ async def serve(gateway):
 
     @server.list_tools()
     async def list_tools():
-        return [types.Tool(name=TOOL, description="Review a synthetic scenario", inputSchema=SCHEMA)]
+        return [types.Tool(
+            name=TOOL,
+            description="Review a synthetic scenario or a minimized plan contract",
+            inputSchema=SCHEMA,
+        )]
 
     async def call_tool(request):
         # Register directly to validate original tool arguments and own error messages.
@@ -301,6 +352,10 @@ async def serve(gateway):
         body = {"status": outcome}
         if decision is not None:
             body["decision"] = decision
+        for key in ("sufficiency", "focus"):
+            value = gateway.advisory.get(key)
+            if value is not None:
+                body[key] = value
         return types.ServerResult(types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(body))],
             isError=outcome != "ok",

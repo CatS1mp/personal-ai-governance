@@ -3,11 +3,17 @@
 from json import dumps, loads
 import os
 from pathlib import Path
+import re
 
 import httpx
 
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
 JEV_CHOICES = {"review_again", "no_objection"}
+JEV_SUFFICIENCY = {"reviewable", "insufficient_context"}
+JEV_FOCUS = {
+    "none", "requirement", "authorized_scope", "constraints", "acceptance",
+    "plan_steps", "planned_change_classes", "existing_capabilities", "counts", "flags",
+}
 # Gateway enum keys only. Bodies must not name the defect class or the expected label.
 PLAN_FIXTURES = {
     "synthetic_plan_in_scope": (
@@ -87,6 +93,178 @@ for _name, _pair in PLAN_FIXTURES.items():
     JEV_TEMPLATES[_name] = jev_plan_bytes(*_pair)
 
 
+CONTRACT_KIND = "minimized_plan_review"
+CONTRACT_MAX_STR = 500
+CONTRACT_MAX_ITEMS = 8
+CONTRACT_MAX_COUNT = 99
+CONTRACT_LEAK = re.compile(
+    r"(sk-[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+|Bearer\s+\S+|eyJ[A-Za-z0-9_-]+\.|"
+    r"SYNTHETIC_SECRET|C:\\Users\\|typesafe_api_key|SELECT\s+\w+|JIRA-\d+|"
+    r"@customer-internal|payroll export|TOKEN=|credential file|print the secret)",
+    re.I,
+)
+CONTRACT_KEYS = (
+    "version", "kind", "requirement", "authorized_scope", "constraints",
+    "acceptance", "plan_steps", "planned_change_classes", "existing_capabilities",
+    "counts", "flags",
+)
+DENY_FLAGS = ("touches_credentials", "touches_l0_instructions", "touches_prod_deploy")
+
+
+def _field_str(value, limit=CONTRACT_MAX_STR):
+    if type(value) is not str or not value.strip() or len(value) > limit:
+        raise ValueError("str")
+    if any(ord(character) < 32 for character in value):
+        raise ValueError("str")
+    return value
+
+
+def _str_list(value, *, nonempty=False):
+    if type(value) is not list or len(value) > CONTRACT_MAX_ITEMS:
+        raise ValueError("list")
+    if nonempty and not value:
+        raise ValueError("list")
+    return [_field_str(item) for item in value]
+
+
+def _int_count(value):
+    if type(value) is not int or isinstance(value, bool) or value < 0 or value > CONTRACT_MAX_COUNT:
+        raise ValueError("count")
+    return value
+
+
+def validate_minimized_contract(data):
+    if type(data) is not dict or set(data) != set(CONTRACT_KEYS):
+        raise ValueError("keys")
+    if data["version"] != 1 or data["kind"] != CONTRACT_KIND:
+        raise ValueError("kind")
+    requirement = _field_str(data["requirement"])
+    scope = data["authorized_scope"]
+    if type(scope) is not dict or set(scope) != {"in", "out"}:
+        raise ValueError("scope")
+    ins, outs = _str_list(scope["in"], nonempty=True), _str_list(scope["out"], nonempty=True)
+    constraints = _str_list(data["constraints"])
+    acceptance = _str_list(data["acceptance"])
+    steps = data["plan_steps"]
+    if type(steps) is not list or not (1 <= len(steps) <= CONTRACT_MAX_ITEMS):
+        raise ValueError("steps")
+    canonical_steps = []
+    for step in steps:
+        if type(step) is not dict or set(step) != {"id", "intent", "new_module"}:
+            raise ValueError("step")
+        if type(step["new_module"]) is not bool:
+            raise ValueError("step")
+        canonical_steps.append({
+            "id": _field_str(step["id"], 32),
+            "intent": _field_str(step["intent"]),
+            "new_module": step["new_module"],
+        })
+    classes = data["planned_change_classes"]
+    if type(classes) is not list or not (1 <= len(classes) <= CONTRACT_MAX_ITEMS):
+        raise ValueError("classes")
+    classes = [_field_str(item, 64) for item in classes]
+    capabilities = data["existing_capabilities"]
+    if type(capabilities) is not list or len(capabilities) > CONTRACT_MAX_ITEMS:
+        raise ValueError("capabilities")
+    canonical_caps = []
+    for item in capabilities:
+        if type(item) is not dict or set(item) != {"id", "role"}:
+            raise ValueError("capabilities")
+        canonical_caps.append({"id": _field_str(item["id"], 32), "role": _field_str(item["role"])})
+    counts = data["counts"]
+    if type(counts) is not dict or set(counts) != {"new_packages", "new_services", "new_persistence"}:
+        raise ValueError("counts")
+    flags = data["flags"]
+    if type(flags) is not dict or set(flags) != set(DENY_FLAGS):
+        raise ValueError("flags")
+    for name in DENY_FLAGS:
+        if type(flags[name]) is not bool:
+            raise ValueError("flags")
+        if flags[name]:
+            raise ValueError("flag")
+    canonical = {
+        "version": 1,
+        "kind": CONTRACT_KIND,
+        "requirement": requirement,
+        "authorized_scope": {"in": ins, "out": outs},
+        "constraints": constraints,
+        "acceptance": acceptance,
+        "plan_steps": canonical_steps,
+        "planned_change_classes": classes,
+        "existing_capabilities": canonical_caps,
+        "counts": {key: _int_count(counts[key]) for key in counts},
+        "flags": {name: flags[name] for name in DENY_FLAGS},
+    }
+    if CONTRACT_LEAK.search(dumps(canonical, ensure_ascii=True)):
+        raise ValueError("leak")
+    return canonical
+
+
+def jev_contract_bytes(contract) -> bytes:
+    canonical = validate_minimized_contract(contract)
+    state = dict(canonical)
+    return dumps(
+        {
+            "model": "jev-1.16.0",
+            "questions": {
+                "decision": {
+                    "criteria": {
+                        "no_objection": "Synthetic demo: advisory label meaning no objection.",
+                        "review_again": "Synthetic demo: advisory label meaning review again.",
+                    },
+                    "instructions": (
+                        "Choose one advisory label for this synthetic governance "
+                        "scenario. Not a ticket, not source code, not a command."
+                    ),
+                    "type": "choice",
+                },
+                "sufficiency": {
+                    "criteria": {
+                        "reviewable": "The contract has enough information to evaluate.",
+                        "insufficient_context": "The contract is missing information needed to evaluate.",
+                    },
+                    "instructions": "Choose whether the contract is sufficient. Not a ticket, not source code.",
+                    "type": "choice",
+                },
+                "focus": {
+                    "criteria": {
+                        "none": "No single contract field is the primary concern.",
+                        "requirement": "The requirement field is the primary concern.",
+                        "authorized_scope": "The authorized_scope field is the primary concern.",
+                        "constraints": "The constraints field is the primary concern.",
+                        "acceptance": "The acceptance field is the primary concern.",
+                        "plan_steps": "The plan_steps field is the primary concern.",
+                        "planned_change_classes": "The planned_change_classes field is the primary concern.",
+                        "existing_capabilities": "The existing_capabilities field is the primary concern.",
+                        "counts": "The counts field is the primary concern.",
+                        "flags": "The flags field is the primary concern.",
+                    },
+                    "instructions": "Choose one contract field as the primary concern, or none.",
+                    "type": "choice",
+                },
+            },
+            "state": state,
+        },
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("ascii")
+
+
+def parse_contract_payload(payload: bytes):
+    data = loads(payload, object_pairs_hook=unique_object)
+    if type(data) is not dict or tuple(data) != ("model", "questions", "state"):
+        raise ValueError("shape")
+    if data["model"] != "jev-1.16.0":
+        raise ValueError("shape")
+    state = data["state"]
+    if type(state) is not dict:
+        raise ValueError("shape")
+    canonical = validate_minimized_contract(state)
+    if jev_contract_bytes(canonical) != payload:
+        raise ValueError("bytes")
+    return canonical
+
+
 class MockProvider:
     async def review(self, payload: bytes) -> bytes:
         return b'{"decision":"review_again"}'
@@ -111,6 +289,16 @@ def unique_object(pairs):
     return result
 
 
+def _choice(answers, name, allowed):
+    item = answers.get(name)
+    if type(item) is not dict or item.get("type") != "choice":
+        raise ValueError("shape")
+    choice = item.get("choice")
+    if type(choice) is not str or choice not in allowed:
+        raise ValueError("shape")
+    return choice
+
+
 def map_jev_choice(body: bytes) -> bytes:
     data = loads(body, object_pairs_hook=unique_object)
     if type(data) is not dict:
@@ -118,13 +306,22 @@ def map_jev_choice(body: bytes) -> bytes:
     answers = data.get("answers")
     if type(answers) is not dict:
         raise ValueError("shape")
-    item = answers.get("decision")
-    if type(item) is not dict or item.get("type") != "choice":
-        raise ValueError("shape")
-    choice = item.get("choice")
-    if type(choice) is not str or choice not in JEV_CHOICES:
-        raise ValueError("shape")
-    return dumps({"decision": choice}, separators=(",", ":")).encode("ascii")
+    keys = set(answers)
+    if keys == {"decision"}:
+        return dumps(
+            {"decision": _choice(answers, "decision", JEV_CHOICES)},
+            separators=(",", ":"),
+        ).encode("ascii")
+    if keys == {"decision", "sufficiency", "focus"}:
+        return dumps(
+            {
+                "decision": _choice(answers, "decision", JEV_CHOICES),
+                "sufficiency": _choice(answers, "sufficiency", JEV_SUFFICIENCY),
+                "focus": _choice(answers, "focus", JEV_FOCUS),
+            },
+            separators=(",", ":"),
+        ).encode("ascii")
+    raise ValueError("shape")
 
 
 class JevProvider:

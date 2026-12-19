@@ -17,6 +17,8 @@
 
 ## 2026-12-19
 
+- P1.4 O2/O3 trên `contract`: Jev Choice `sufficiency` + `focus` (field). A1 một Choice. `insufficient_context` không đổi `decision`; Agent hỏi user. Không mở auto.
+- PROP-20261219-04 implement: `review_demo` xor `scenario`|`contract`; A2+A3; O1; từ chối flag/leak; `contract` luôn manual. User MCP auto không lan. O2/O3 chưa.
 - P1 Synthetic Workflow: hoàn thành (checkpoint). Independent Real Plan Review chưa làm. Jev không authority thực thi. Hook fail-open. Gateway không bắt buộc. Enum ≠ kế hoạch thật. Restriction P1.2 (MCP/Jev/meta/Hook) giữ nguyên trên PROP-02; bị thay bởi PROP-03 và đo B/C đã duyệt.
 - Hook option A: deny chỉ `rules/` `skills/` constitution registry `AGENTS.md` `hooks.json` `mcp.json`. Không đòi MCP memory. CHANGELOG/README/test/eval/code cho qua. `failClosed: false`.
 - PROP-20261219-03: meta nhúng lúc nào gọi `review_demo` plan enum. User MCP `--approval-mode synthetic-auto` (vẫn jev). Hook User `preToolUse` prompt cho Write/StrReplace/Shell, fail open nếu hook lỗi. Không phải cổng mật mã.
