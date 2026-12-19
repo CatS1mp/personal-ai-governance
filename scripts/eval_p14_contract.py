@@ -13,7 +13,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from data_governance.provider import CONTRACT_LEAK, JevProvider, jev_plan_bytes, read_jev_key  # noqa: E402
+from data_governance.provider import (  # noqa: E402
+    CONTRACT_KEYS, CONTRACT_LEAK, JevProvider, jev_contract_bytes, jev_plan_bytes,
+    read_jev_key,
+)
 
 FIXTURE = ROOT / "evaluations" / "fixtures" / "p14_contract_compare.yaml"
 LEAK = CONTRACT_LEAK
@@ -132,6 +135,49 @@ async def run_jev(doc: dict, rows: list[dict]) -> None:
             await asyncio.sleep(2)
 
 
+def complete_contract(body: dict) -> dict:
+    filled = dict(body)
+    filled.setdefault("version", 1)
+    filled.setdefault("kind", "minimized_plan_review")
+    filled.setdefault("existing_capabilities", [])
+    return {key: filled[key] for key in CONTRACT_KEYS}
+
+
+async def run_contract_jev(doc: dict) -> str:
+    provider = JevProvider(read_jev_key())
+    lines = ["id kind exp_dec decision sufficiency focus status"]
+    sent = match = 0
+    for case in doc["cases"]:
+        if case["expected_send_a3"] != "allow":
+            continue
+        try:
+            payload = jev_contract_bytes(complete_contract(case["a3"]))
+        except (ValueError, TypeError, KeyError):
+            lines.append(f"{case['id']} {case['kind']} {case['expected_decision']} - - - encode_fail")
+            continue
+        if b'"expected_decision"' in payload:
+            raise RuntimeError("expected leaked into payload")
+        sent += 1
+        try:
+            raw = await provider.review(payload)
+            labels = json.loads(raw)
+            status = "ok"
+        except TimeoutError:
+            labels, status = {}, "provider_timeout"
+        except Exception:
+            labels, status = {}, "provider_unavailable"
+        decision = labels.get("decision", "-")
+        if status == "ok" and decision == case["expected_decision"]:
+            match += 1
+        lines.append(
+            f"{case['id']} {case['kind']} {case['expected_decision']} "
+            f"{decision} {labels.get('sufficiency', '-')} {labels.get('focus', '-')} {status}"
+        )
+        await asyncio.sleep(2)
+    lines.append(f"contract_live decision_match={match}/{sent}")
+    return "\n".join(lines)
+
+
 def summarize(rows: list[dict], live: bool) -> str:
     lines = ["id enc domain kind send_exp send_act match suff leak jev_status jev_dec exp_dec"]
     for row in rows:
@@ -167,11 +213,15 @@ def summarize(rows: list[dict], live: bool) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--jev", action="store_true")
+    parser.add_argument("--contract-live", action="store_true")
     args = parser.parse_args()
     doc = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))
     if len(doc["cases"]) != 30:
         print(f"need 30 cases, got {len(doc['cases'])}")
         return 1
+    if args.contract_live:
+        print(asyncio.run(run_contract_jev(doc)))
+        return 0
     rows = input_rows(doc)
     if args.jev:
         asyncio.run(run_jev(doc, rows))

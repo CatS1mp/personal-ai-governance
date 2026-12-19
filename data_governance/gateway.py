@@ -38,6 +38,8 @@ SCHEMA = {
     "properties": {
         "scenario": {"type": "string", "enum": list(TEMPLATES)},
         "contract": {"type": "object"},
+        "request_id": {"type": "string"},
+        "confirmation": {"type": "string"},
     },
     "additionalProperties": False,
 }
@@ -129,6 +131,7 @@ class Gateway:
         self.pending_audit = None
         self.approval_kind = "manual"
         self.advisory = {}
+        self.prompt = {}
         self.audit_path = self.state / "audit.jsonl"
 
     def audit(self, request_id, event, outcome, attempt):
@@ -215,6 +218,7 @@ class Gateway:
         if name != TOOL:
             return "denied", None
         self.advisory = {}
+        self.prompt = {}
         if type(arguments) is not dict:
             return "invalid_input", None
         keys = arguments.keys()
@@ -228,17 +232,72 @@ class Gateway:
                 payload = jev_contract_bytes(arguments["contract"])
             except (ValueError, TypeError, KeyError, RecursionError):
                 return "invalid_input", None
+            if self.busy:
+                return "busy", None
+            self.busy = True
+            try:
+                return self.queue_contract(payload)
+            finally:
+                self.busy = False
+        elif keys == {"request_id", "confirmation"}:
+            payload = self.take_confirmed_contract(
+                arguments["request_id"], arguments["confirmation"],
+            )
+            if payload is None:
+                return "invalid_input", None
         else:
             return "invalid_input", None
         if self.busy:
             return "busy", None
         self.busy = True
         try:
-            return await self.review(payload)
+            return await self.review(payload, preapproved=keys == {"request_id", "confirmation"})
         finally:
             self.busy = False
 
-    async def review(self, payload):
+    def queue_contract(self, payload):
+        request_id = str(uuid4())
+        nonce = uuid4().hex
+        binding = approval_binding(request_id, nonce, payload, self.destination)
+        record = {**binding, "payload": payload.decode("ascii"), "queued_at": self.clock()}
+        try:
+            publish_json(self.state / f"{request_id}.request.json", record)
+        except OSError:
+            return "audit_unavailable", None
+        self.approval_kind = "manual"
+        self.prompt = {
+            "request_id": request_id,
+            "sha256": binding["sha256"],
+            "payload": record["payload"],
+        }
+        return "approval_required", None
+
+    def take_confirmed_contract(self, request_id, confirmation):
+        if confirmation != "APPROVE" or type(request_id) is not str:
+            return None
+        try:
+            identifier = UUID(request_id)
+            if str(identifier) != request_id or identifier.variant != RFC_4122 or identifier.version != 4:
+                return None
+            path = self.state / f"{request_id}.request.json"
+            record = read_json(path)
+            payload = record.pop("payload").encode("ascii")
+            queued_at = record.pop("queued_at")
+            expected = approval_binding(request_id, record["nonce"], payload, self.destination)
+            if record != expected:
+                return None
+            if type(queued_at) not in (int, float) or isinstance(queued_at, bool):
+                return None
+            if self.clock() - float(queued_at) > self.approval_timeout:
+                path.unlink(missing_ok=True)
+                return None
+            parse_contract_payload(payload)
+            path.unlink(missing_ok=True)
+            return payload
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            return None
+
+    async def review(self, payload, *, preapproved=False):
         try:
             if self.pending_audit is not None:
                 self.audit(*self.pending_audit)
@@ -252,9 +311,10 @@ class Gateway:
         nonce = uuid4().hex
         binding = approval_binding(request_id, nonce, payload, self.destination)
         try:
-            if not await self.approve(binding, payload):
+            if preapproved:
+                self.approval_kind = "manual"
+            elif not await self.approve(binding, payload):
                 return "approval_required", None
-            # Check the exact immutable bytes again immediately before dispatch.
             if binding != approval_binding(request_id, nonce, payload, self.destination):
                 return "approval_required", None
         except (OSError, ValueError, RecursionError):
@@ -356,9 +416,11 @@ async def serve(gateway):
             value = gateway.advisory.get(key)
             if value is not None:
                 body[key] = value
+        if outcome == "approval_required":
+            body.update(gateway.prompt)
         return types.ServerResult(types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(body))],
-            isError=outcome != "ok",
+            isError=outcome not in {"ok", "approval_required"},
         ))
 
     server.request_handlers[types.CallToolRequest] = call_tool

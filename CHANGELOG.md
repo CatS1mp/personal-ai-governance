@@ -17,6 +17,8 @@
 
 ## 2026-12-19
 
+- P1.5: Chat APPROVE hết hạn + một lần dùng (test). Fixture T03 quote intent; T30 `out` nonempty. Eval `p15_dynamic_contract.yaml` (chưa Jev live). Chat APPROVE không xác thực user.
+- `contract` duyệt chat: lần 1 `approval_required` + payload; lần 2 `request_id` + `confirmation=APPROVE`. Không auto. Agent có thể giả APPROVE. CLI template giữ.
 - P1.4 O2/O3 trên `contract`: Jev Choice `sufficiency` + `focus` (field). A1 một Choice. `insufficient_context` không đổi `decision`; Agent hỏi user. Không mở auto.
 - PROP-20261219-04 implement: `review_demo` xor `scenario`|`contract`; A2+A3; O1; từ chối flag/leak; `contract` luôn manual. User MCP auto không lan. O2/O3 chưa.
 - P1 Synthetic Workflow: hoàn thành (checkpoint). Independent Real Plan Review chưa làm. Jev không authority thực thi. Hook fail-open. Gateway không bắt buộc. Enum ≠ kế hoạch thật. Restriction P1.2 (MCP/Jev/meta/Hook) giữ nguyên trên PROP-02; bị thay bởi PROP-03 và đo B/C đã duyệt.
