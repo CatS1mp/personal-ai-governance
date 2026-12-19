@@ -13,7 +13,9 @@ import sys
 from time import monotonic
 from uuid import RFC_4122, UUID, uuid4
 
-from .provider import JEV_TEMPLATES, JEV_URL, JevProvider, MockProvider, read_jev_key
+from .provider import (
+    JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES, JevProvider, MockProvider, read_jev_key,
+)
 
 TOOL = "review_demo"
 DESTINATION = "mock-local"
@@ -22,6 +24,13 @@ TEMPLATES = {
     "synthetic_baseline": b'{"scenario":"synthetic_baseline"}',
     "synthetic_edge": b'{"scenario":"synthetic_edge"}',
 }
+for _name, (_requirement, _plan) in PLAN_FIXTURES.items():
+    TEMPLATES[_name] = json.dumps(
+        {"requirement": _requirement, "plan": _plan},
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("ascii")
+AUTO_APPROVE_SCENARIOS = frozenset(PLAN_FIXTURES)
 SCHEMA = {
     "type": "object",
     "properties": {"scenario": {"type": "string", "enum": list(TEMPLATES)}},
@@ -90,7 +99,7 @@ def approval_cli(state, request_id, *, destination=DESTINATION, templates=TEMPLA
 
 class Gateway:
     def __init__(self, state, *, provider=None, clock=monotonic, destination=DESTINATION,
-                 templates=None, audit_provider=None):
+                 templates=None, audit_provider=None, approval_mode="manual"):
         self.state = state.resolve()
         if self.state.is_relative_to(CHECKOUT):
             raise ValueError("Runtime state must be outside the Git checkout")
@@ -99,6 +108,12 @@ class Gateway:
         self.destination = destination
         self.templates = TEMPLATES if templates is None else templates
         self.audit_provider = DESTINATION if audit_provider is None else audit_provider
+        if approval_mode not in {"manual", "synthetic-auto"}:
+            raise ValueError("invalid approval mode")
+        self.approval_mode = approval_mode
+        self.auto_payloads = {
+            self.templates[name] for name in AUTO_APPROVE_SCENARIOS if name in self.templates
+        }
         self.clock = clock
         self.approval_timeout = 120
         self.provider_timeout = 5
@@ -106,6 +121,7 @@ class Gateway:
         self.calls = 0
         self.recent_calls = deque()
         self.pending_audit = None
+        self.approval_kind = "manual"
         self.audit_path = self.state / "audit.jsonl"
 
     def audit(self, request_id, event, outcome, attempt):
@@ -116,6 +132,7 @@ class Gateway:
             "outcome": outcome,
             "provider": self.audit_provider,
             "attempt": attempt,
+            "approval": self.approval_kind,
         }
         line = (json.dumps(record, separators=(",", ":")) + "\n").encode("ascii")
         reserve = 256 if event == "dispatch" else 0
@@ -150,6 +167,12 @@ class Gateway:
             raise ValueError("invalid audit event")
 
     async def approve(self, binding, payload):
+        if payload not in self.templates.values():
+            return False
+        if self.approval_mode == "synthetic-auto" and payload in self.auto_payloads:
+            self.approval_kind = "policy"
+            return True
+        self.approval_kind = "manual"
         request_id = binding["request_id"]
         request = self.state / f"{request_id}.request.json"
         approval = self.state / f"{request_id}.approval.json"
@@ -332,6 +355,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state-dir", type=Path, default=default_state)
     parser.add_argument("--provider", choices=("mock", "jev"), default="mock")
+    parser.add_argument("--approval-mode", choices=("manual", "synthetic-auto"), default="manual")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve")
     commands.add_parser("approve").add_argument("request_id")
@@ -351,6 +375,7 @@ def main():
         run_server(Gateway(
             args.state_dir, provider=provider, destination=destination,
             templates=templates, audit_provider=audit_provider,
+            approval_mode=args.approval_mode,
         ))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return 1

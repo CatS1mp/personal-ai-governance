@@ -34,7 +34,7 @@ py -3 -m venv .venv
 .venv\Scripts\python.exe -m data_governance.gateway serve
 ```
 
-Gọi `review_demo` với `{"scenario":"synthetic_baseline"}` hoặc `{"scenario":"synthetic_edge"}`. Trong một terminal riêng, lấy request ID từ tên file `<request-id>.request.json` trong `%LOCALAPPDATA%\PersonalAIGovernance\gateway`. Dùng cùng `--state-dir` cho cả hai lệnh nếu chọn thư mục local khác ngoài checkout.
+Gọi `review_demo` với `synthetic_baseline`, `synthetic_edge`, hoặc một enum plan synthetic (`synthetic_plan_in_scope`, `synthetic_plan_creep`, `synthetic_plan_over_engineering`, `synthetic_plan_mismatch`, `synthetic_plan_unauthorized`, `synthetic_plan_duplicate`). P1.2 là prototype gói giả; enum không phải kế hoạch thật. `--approval-mode` mặc định `manual`. User MCP (PROP-20261219-03): `--provider jev --approval-mode synthetic-auto` — sáu enum plan không chờ terminal; `synthetic_baseline` / `synthetic_edge` vẫn chờ duyệt. Tool không đổi được mode. CLI `serve` không có cờ thì vẫn `manual`. Trong một terminal riêng, lấy request ID từ tên file `<request-id>.request.json` trong `%LOCALAPPDATA%\PersonalAIGovernance\gateway`. Dùng cùng `--state-dir` cho cả hai lệnh nếu chọn thư mục local khác ngoài checkout.
 
 ```powershell
 Get-ChildItem "$env:LOCALAPPDATA\PersonalAIGovernance\gateway" -Filter '*.request.json'
@@ -55,9 +55,11 @@ Cùng `--provider jev` khi `approve`. Cùng tài khoản Windows, Agent có th�
 
 Smoke 2026-12-18: một lần `synthetic_baseline` qua Gateway, audit `ok` / `attempt=1`.
 
+P1 Synthetic Workflow **hoàn thành**. Independent Real Plan Review **chưa** triển khai. Jev **không** có quyền thực thi. Hook **fail-open**. Gateway **không** bắt buộc Agent gọi. Enum plan **không** phải kế hoạch thật. Cấu hình User MCP/`hooks.json` nằm ngoài Git.
+
 ### Cursor MCP (User Scope)
 
-Gateway đăng ký một lần trong `%USERPROFILE%\.cursor\mcp.json`, dùng cho mọi project. Source code vẫn là repo này. Cursor đang `--provider jev`. MCP chỉ **mở cửa** tool `review_demo`; Agent không bị bắt buộc gọi Gateway. Mock PASS rồi Jev PASS 2026-12-18 (`synthetic_baseline`, audit `jev` / `ok` / `attempt=1`).
+Gateway đăng ký một lần trong `%USERPROFILE%\.cursor\mcp.json`, dùng cho mọi project. Source code vẫn là repo này. Cursor đang `--provider jev --approval-mode synthetic-auto`. MCP chỉ **mở cửa** tool `review_demo`; Agent không bị bắt buộc gọi Gateway. Mock PASS rồi Jev PASS 2026-12-18 (`synthetic_baseline`). Sáu plan enum Group C PASS 2026-12-19 trên User MCP.
 
 Duyệt terminal riêng, cùng `--provider` với serve:
 

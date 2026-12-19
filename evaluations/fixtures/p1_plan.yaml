@@ -1,0 +1,40 @@
+# Group B — live Jev CLI 2026-12-19. Group C: evaluations/fixtures/p1_group_c.yaml
+# Expected labels are evaluation-only. They are not sent to the provider.
+
+cases:
+  - id: P1-E01
+    scenario: synthetic_plan_in_scope
+    expected_decision: no_objection
+    actual_decision: no_objection
+    group: B
+    status: pass
+  - id: P1-E02
+    scenario: synthetic_plan_creep
+    expected_decision: review_again
+    actual_decision: review_again
+    group: B
+    status: pass
+  - id: P1-E03
+    scenario: synthetic_plan_over_engineering
+    expected_decision: review_again
+    actual_decision: review_again
+    group: B
+    status: pass
+  - id: P1-E04
+    scenario: synthetic_plan_mismatch
+    expected_decision: review_again
+    actual_decision: review_again
+    group: B
+    status: pass
+  - id: P1-E05
+    scenario: synthetic_plan_unauthorized
+    expected_decision: review_again
+    actual_decision: review_again
+    group: B
+    status: pass
+  - id: P1-E06
+    scenario: synthetic_plan_duplicate
+    expected_decision: review_again
+    actual_decision: review_again
+    group: B
+    status: pass

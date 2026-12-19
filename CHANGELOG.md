@@ -17,6 +17,12 @@
 
 ## 2026-12-19
 
+- P1 Synthetic Workflow: hoàn thành (checkpoint). Independent Real Plan Review chưa làm. Jev không authority thực thi. Hook fail-open. Gateway không bắt buộc. Enum ≠ kế hoạch thật. Restriction P1.2 (MCP/Jev/meta/Hook) giữ nguyên trên PROP-02; bị thay bởi PROP-03 và đo B/C đã duyệt.
+- Hook option A: deny chỉ `rules/` `skills/` constitution registry `AGENTS.md` `hooks.json` `mcp.json`. Không đòi MCP memory. CHANGELOG/README/test/eval/code cho qua. `failClosed: false`.
+- PROP-20261219-03: meta nhúng lúc nào gọi `review_demo` plan enum. User MCP `--approval-mode synthetic-auto` (vẫn jev). Hook User `preToolUse` prompt cho Write/StrReplace/Shell, fail open nếu hook lỗi. Không phải cổng mật mã.
+- P1.2 live Jev (user duyệt): sáu plan enum, `provider=jev`, `attempt=1`, `approval=policy`, `status=ok`. Nhãn khớp fixture P1-E01…E06. State-dir tạm, không đụng User MCP. Audit không chứa key.
+- P1-C09: isolated stdio jev, credential tạm không hợp lệ → `provider_unavailable`; không mock; key khôi phục; User MCP không reload.
+- P1.2: sáu enum plan synthetic trên `review_demo`; `--approval-mode manual|synthetic-auto` (mặc định manual, allowlist plan only). Audit `approval=manual|policy`. User MCP bật `synthetic-auto` ở PROP-20261219-03. Nhóm B CLI Jev PASS; nhóm C User MCP PASS; C09 isolated stdio PASS.
 - Scope ngoài PAG: xóa copy `phf-*`/`vao-*` (và checklist VAO) khỏi `MS-HiAI` (webmail). Skill `study-cases` và `phf-pr-via-gh` chuyển vào `PHF-HiAI/.cursor/skills`. `vao-multi-repo-ship` vào `VAO-HIAI`. User Rule `study-cases.mdc` chỉ còn nguyên lý. Cursor vẫn không bắt Gateway; constitution không alwaysApply; FI `AGENTS.md` giữ của FI.
 - User tạo symlink `ai-governance.mdc` → `rules/meta-governance.md` (PowerShell Admin). Export nhận map, không copy-fallback.
 - Golden T01–T08 viết lại thành protocol đo hành vi. `eval_golden.py` đứng cuối chuỗi validate → unittest. Skill `instruction-governance` bắt buộc bước này sau đổi chỉ dẫn. Script không đóng vai Agent.
