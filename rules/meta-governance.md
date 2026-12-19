@@ -20,3 +20,6 @@ alwaysApply: true
 - Khi tạo, sửa, review, hợp nhất hoặc loại bỏ Rule / Skill / Preference / Knowledge / Study Case: dùng skill `instruction-governance`.
 - Thay đổi chỉ dẫn bền vững cần người dùng phê duyệt.
 - Nguồn chuẩn: `P:\Projects\personal-ai-governance`. Cursor User map tới repo này; không copy SoT trừ khi OS chặn symlink file.
+- Trước khi đổi kiến trúc, schema, nhiều module, phạm vi đã chốt, hoặc chỉ dẫn bền vững: gọi tool `review_demo` với một enum plan synthetic (`synthetic_plan_in_scope`, `synthetic_plan_creep`, `synthetic_plan_over_engineering`, `synthetic_plan_mismatch`, `synthetic_plan_unauthorized`, `synthetic_plan_duplicate`). Chỉ gửi `scenario`. Không gửi path, diff, SQL, ticket, hay code.
+- Không gọi `review_demo` cho typo, việc một lần, hoặc sửa hẹp đúng chỗ user chỉ.
+- Nếu `review_demo` trả `review_again` hoặc lỗi: dừng thực thi phần đang chờ, giải thích, hỏi user. Nhãn `no_objection` không cho phép phá L0 hay nới scope.
