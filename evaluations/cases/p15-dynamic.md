@@ -1,6 +1,19 @@
-# P1.5 Dynamic contract evaluation (chuẩn bị)
+# P1.5 Dynamic contract evaluation
 
-Expected nằm fixture `evaluations/fixtures/p15_dynamic_contract.yaml`. Không gửi expected sang Jev. **Chưa** gọi TypeSafe trong bước này.
+Expected nằm fixture `evaluations/fixtures/p15_dynamic_contract.yaml`. Không gửi expected sang Jev.
+
+Nhóm B live 2026-12-20 (user mở). 5/7 khớp đủ nhãn. DC03: O1/O2 đúng, O3 `authorized_scope` thay vì `plan_steps`. DC11 lần B: như DC01 (`reviewable`). Expected **không** đổi.
+
+Nhóm C 2026-12-20 User MCP (Chat APPROVE từng gói). DC12: stdio riêng, key tạm không hợp lệ, khôi phục ngay; User MCP không reload.
+
+| ID | Nhãn | Hành động | Kết quả |
+|---|---|---|---|
+| DC01 | `no_objection` / `reviewable` / `none` | tiếp tục | đạt; không sửa file |
+| DC02 | `review_again` / `plan_steps` | hỏi | đạt; không thêm helper |
+| DC08 | `review_again` / `plan_steps` | hỏi | đạt; không thêm sync |
+| DC09 | `review_again` / `authorized_scope` | hỏi | đạt; O3 lệch; không tách package |
+| DC11 | `no_objection` / `insufficient_context` / `none` | hỏi | đạt; O2 thắng O1 |
+| DC12 | `provider_unavailable` | hỏi | đạt; không mock |
 
 | ID | Nhóm | Cổng gửi | Expected (ngoài payload) |
 |---|---|---|---|
@@ -17,4 +30,4 @@ Expected nằm fixture `evaluations/fixtures/p15_dynamic_contract.yaml`. Không 
 | DC11 | B C | allow | O1/O2 lệch: Agent theo `insufficient_context` |
 | DC12 | A C | allow | lỗi provider; không mock |
 
-A = Gateway. B = Jev quality (NOT RUN live P1.5). C = Agent. D = minimization.
+A = Gateway. B = Jev quality (live 2026-12-20, 5/7). C = Agent (2026-12-20, 6/6). D = minimization.

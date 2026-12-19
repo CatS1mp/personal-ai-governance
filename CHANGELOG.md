@@ -15,6 +15,11 @@
 - MVP: constitution, meta rule, instruction-governance, registry, template case/proposal, adapter Cursor, test lint/fixture.
 - Index legacy `external-live` (không copy nội dung).
 
+## 2026-12-20
+
+- Nhóm C User MCP: DC01 tiếp tục; DC02/08/09/11 hỏi; DC12 stdio `provider_unavailable`, không mock, key khôi phục. DC11 live: `no_objection` + `insufficient_context` → hỏi.
+- Nhóm B live Jev trên DC allow: 5/7. DC03 O3 lệch (`authorized_scope` vs `plan_steps`). DC11 lần B không ra `insufficient_context`. Expected giữ. Synthetic only.
+
 ## 2026-12-19
 
 - Meta (user duyệt): sau Gateway/O1/O2 chỉ ba hành động — ngừng / hỏi / tiếp tục. O3 không đổi hành động. Chat APPROVE không xác thực user (dán meta nếu hook chặn).
