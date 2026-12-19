@@ -17,6 +17,7 @@
 
 ## 2026-12-19
 
+- Meta (user duyệt): sau Gateway/O1/O2 chỉ ba hành động — ngừng / hỏi / tiếp tục. O3 không đổi hành động. Chat APPROVE không xác thực user (dán meta nếu hook chặn).
 - P1.5: Chat APPROVE hết hạn + một lần dùng (test). Fixture T03 quote intent; T30 `out` nonempty. Eval `p15_dynamic_contract.yaml` (chưa Jev live). Chat APPROVE không xác thực user.
 - `contract` duyệt chat: lần 1 `approval_required` + payload; lần 2 `request_id` + `confirmation=APPROVE`. Không auto. Agent có thể giả APPROVE. CLI template giữ.
 - P1.4 O2/O3 trên `contract`: Jev Choice `sufficiency` + `focus` (field). A1 một Choice. `insufficient_context` không đổi `decision`; Agent hỏi user. Không mở auto.
