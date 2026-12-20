@@ -330,13 +330,16 @@ class Gateway:
         try:
             async with asyncio.timeout(self.provider_timeout):
                 response = await self.provider.review(payload)
-            labels = validate_response(response)
+            extra_focus = ()
             contract = False
             try:
-                parse_contract_payload(payload)
+                extra_focus = tuple(
+                    step["id"] for step in parse_contract_payload(payload)["plan_steps"]
+                )
                 contract = True
             except (ValueError, TypeError, KeyError, RecursionError):
                 pass
+            labels = validate_response(response, extra_focus=extra_focus)
             if labels is None:
                 decision = None
             elif contract and set(labels) != {"decision", "sufficiency", "focus"}:
@@ -366,7 +369,7 @@ class Gateway:
         return outcome, decision
 
 
-def validate_response(response):
+def validate_response(response, extra_focus=()):
     if type(response) is not bytes or len(response) > 1024:
         return None
     try:
@@ -383,7 +386,7 @@ def validate_response(response):
     if set(data) == {"decision", "sufficiency", "focus"}:
         if data["sufficiency"] not in JEV_SUFFICIENCY:
             return None
-        if data["focus"] not in JEV_FOCUS:
+        if data["focus"] not in JEV_FOCUS and data["focus"] not in extra_focus:
             return None
         if type(data["sufficiency"]) is not str or type(data["focus"]) is not str:
             return None

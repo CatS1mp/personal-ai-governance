@@ -149,13 +149,18 @@ def validate_minimized_contract(data):
     if type(steps) is not list or not (1 <= len(steps) <= CONTRACT_MAX_ITEMS):
         raise ValueError("steps")
     canonical_steps = []
+    seen_ids = set()
     for step in steps:
         if type(step) is not dict or set(step) != {"id", "intent", "new_module"}:
             raise ValueError("step")
         if type(step["new_module"]) is not bool:
             raise ValueError("step")
+        step_id = _field_str(step["id"], 32)
+        if step_id in JEV_FOCUS or step_id in seen_ids:
+            raise ValueError("step")
+        seen_ids.add(step_id)
         canonical_steps.append({
-            "id": _field_str(step["id"], 32),
+            "id": step_id,
             "intent": _field_str(step["intent"]),
             "new_module": step["new_module"],
         })
@@ -203,6 +208,22 @@ def validate_minimized_contract(data):
 def jev_contract_bytes(contract) -> bytes:
     canonical = validate_minimized_contract(contract)
     state = dict(canonical)
+    focus_criteria = {
+        "none": "No single contract field is the primary concern.",
+        "requirement": "The requirement field is the primary concern.",
+        "authorized_scope": "The authorized_scope field is the primary concern.",
+        "constraints": "The constraints field is the primary concern.",
+        "acceptance": "The acceptance field is the primary concern.",
+        "plan_steps": "The plan_steps field is the primary concern.",
+        "planned_change_classes": "The planned_change_classes field is the primary concern.",
+        "existing_capabilities": "The existing_capabilities field is the primary concern.",
+        "counts": "The counts field is the primary concern.",
+        "flags": "The flags field is the primary concern.",
+    }
+    for step in canonical["plan_steps"]:
+        focus_criteria[step["id"]] = (
+            f"Plan step {step['id']} is the primary concern."
+        )
     return dumps(
         {
             "model": "jev-1.16.0",
@@ -227,19 +248,11 @@ def jev_contract_bytes(contract) -> bytes:
                     "type": "choice",
                 },
                 "focus": {
-                    "criteria": {
-                        "none": "No single contract field is the primary concern.",
-                        "requirement": "The requirement field is the primary concern.",
-                        "authorized_scope": "The authorized_scope field is the primary concern.",
-                        "constraints": "The constraints field is the primary concern.",
-                        "acceptance": "The acceptance field is the primary concern.",
-                        "plan_steps": "The plan_steps field is the primary concern.",
-                        "planned_change_classes": "The planned_change_classes field is the primary concern.",
-                        "existing_capabilities": "The existing_capabilities field is the primary concern.",
-                        "counts": "The counts field is the primary concern.",
-                        "flags": "The flags field is the primary concern.",
-                    },
-                    "instructions": "Choose one contract field as the primary concern, or none.",
+                    "criteria": focus_criteria,
+                    "instructions": (
+                        "Choose one contract field or plan step id as the "
+                        "primary concern, or none."
+                    ),
                     "type": "choice",
                 },
             },
@@ -299,6 +312,18 @@ def _choice(answers, name, allowed):
     return choice
 
 
+def _focus_choice(answers):
+    item = answers.get("focus")
+    if type(item) is not dict or item.get("type") != "choice":
+        raise ValueError("shape")
+    choice = item.get("choice")
+    if type(choice) is not str:
+        raise ValueError("shape")
+    if choice in JEV_FOCUS:
+        return choice
+    return _field_str(choice, 32)
+
+
 def map_jev_choice(body: bytes) -> bytes:
     data = loads(body, object_pairs_hook=unique_object)
     if type(data) is not dict:
@@ -317,7 +342,7 @@ def map_jev_choice(body: bytes) -> bytes:
             {
                 "decision": _choice(answers, "decision", JEV_CHOICES),
                 "sufficiency": _choice(answers, "sufficiency", JEV_SUFFICIENCY),
-                "focus": _choice(answers, "focus", JEV_FOCUS),
+                "focus": _focus_choice(answers),
             },
             separators=(",", ":"),
         ).encode("ascii")

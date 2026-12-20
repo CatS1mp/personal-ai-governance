@@ -17,6 +17,8 @@
 
 ## 2026-12-20
 
+- O3 live Jev: DC02 `S2`; DC03/06/08/09 `S1`; DC01/11 `none`. Expected field-level giữ.
+- O3 `focus` nhận thêm `plan_steps.id` của đúng gói. Field-level giữ. O3 không đổi ngừng/hỏi/tiếp tục. Contract vẫn manual. P2/P3 không mở.
 - Nhóm C User MCP: DC01 tiếp tục; DC02/08/09/11 hỏi; DC12 stdio `provider_unavailable`, không mock, key khôi phục. DC11 live: `no_objection` + `insufficient_context` → hỏi.
 - Nhóm B live Jev trên DC allow: 5/7. DC03 O3 lệch (`authorized_scope` vs `plan_steps`). DC11 lần B không ra `insufficient_context`. Expected giữ. Synthetic only.
 

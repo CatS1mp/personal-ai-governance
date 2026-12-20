@@ -12,7 +12,7 @@ import httpx
 from data_governance.gateway import AUTO_APPROVE_SCENARIOS, Gateway, TEMPLATES, TOOL, publish_json, read_json
 from data_governance.provider import (
     JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES, JevProvider, MockProvider,
-    jev_contract_bytes, read_jev_key,
+    jev_contract_bytes, map_jev_choice, read_jev_key,
 )
 
 VALID = {"scenario": "synthetic_baseline"}
@@ -713,6 +713,44 @@ class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
             await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
             ("invalid_input", None),
         )
+
+    async def test_focus_accepts_plan_step_id_and_rejects_unknown(self):
+        payload = jev_contract_bytes(VALID_CONTRACT)
+        self.assertIn(b'"S1":"Plan step S1 is the primary concern."', payload)
+        mapped = map_jev_choice(jev_contract_answers(focus="S1"))
+        self.assertEqual(json.loads(mapped)["focus"], "S1")
+        self.provider.review.return_value = (
+            b'{"decision":"review_again","sufficiency":"reviewable","focus":"S1"}'
+        )
+        self.assertEqual(
+            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            ("approval_required", None),
+        )
+        request_id = self.gateway.prompt["request_id"]
+        self.assertEqual(
+            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            ("ok", "review_again"),
+        )
+        self.assertEqual(self.gateway.advisory["focus"], "S1")
+        self.provider.review.return_value = (
+            b'{"decision":"review_again","sufficiency":"reviewable","focus":"S9"}'
+        )
+        self.assertEqual(
+            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            ("approval_required", None),
+        )
+        request_id = self.gateway.prompt["request_id"]
+        self.assertEqual(
+            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            ("invalid_response", None),
+        )
+        collide = {
+            **VALID_CONTRACT,
+            "plan_steps": [
+                {"id": "plan_steps", "intent": "Edit the existing caption string on that toggle.", "new_module": False},
+            ],
+        }
+        self.assertEqual(await self.gateway.call(TOOL, {"contract": collide}), ("invalid_input", None))
 
     async def test_contract_xor_rejects_mixed_confirmation(self):
         for arguments in (

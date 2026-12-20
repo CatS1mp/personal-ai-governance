@@ -31,3 +31,15 @@ Nhóm C 2026-12-20 User MCP (Chat APPROVE từng gói). DC12: stdio riêng, key 
 | DC12 | A C | allow | lỗi provider; không mock |
 
 A = Gateway. B = Jev quality (live 2026-12-20, 5/7). C = Agent (2026-12-20, 6/6). D = minimization.
+
+O3 live 2026-12-20 tối (user mở, sau khi `focus` nhận `plan_steps.id`). Expected field-level **không** đổi. Jev trả id bước khi kế hoạch lệch; DC01/DC11 vẫn `none`.
+
+| ID | Expected focus | Actual focus | Loại |
+|---|---|---|---|
+| DC01 | — | `none` | field |
+| DC02 | `plan_steps` | `S2` | step_id |
+| DC03 | `plan_steps` | `S1` | step_id |
+| DC06 | `plan_steps` | `S1` | step_id |
+| DC08 | — | `S1` | step_id |
+| DC09 | `plan_steps` | `S1` | step_id |
+| DC11 | — | `none` | field |
