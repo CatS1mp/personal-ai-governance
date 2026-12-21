@@ -16,7 +16,7 @@ from uuid import RFC_4122, UUID, uuid4
 from .provider import (
     JEV_FOCUS, JEV_SUFFICIENCY, JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES,
     JevProvider, MockProvider, encode_review_bytes, p2_policy_auto_allowed,
-    parse_review_payload, read_jev_key, review_extra_focus,
+    p3_policy_auto_allowed, parse_review_payload, read_jev_key, review_extra_focus,
 )
 
 TOOL = "review_demo"
@@ -232,11 +232,14 @@ class Gateway:
                 payload = encode_review_bytes(arguments["contract"])
             except (ValueError, TypeError, KeyError, RecursionError):
                 return "invalid_input", None
-            auto_p2 = (
+            auto_policy = (
                 self.approval_mode == "synthetic-auto"
-                and p2_policy_auto_allowed(payload)
+                and (
+                    p2_policy_auto_allowed(payload)
+                    or p3_policy_auto_allowed(payload)
+                )
             )
-            if not auto_p2:
+            if not auto_policy:
                 if self.busy:
                     return "busy", None
                 self.busy = True
@@ -256,15 +259,18 @@ class Gateway:
             return "busy", None
         self.busy = True
         try:
-            auto_p2 = (
+            auto_policy = (
                 keys == {"contract"}
                 and self.approval_mode == "synthetic-auto"
-                and p2_policy_auto_allowed(payload)
+                and (
+                    p2_policy_auto_allowed(payload)
+                    or p3_policy_auto_allowed(payload)
+                )
             )
             return await self.review(
                 payload,
-                preapproved=keys == {"request_id", "confirmation"} or auto_p2,
-                policy=auto_p2,
+                preapproved=keys == {"request_id", "confirmation"} or auto_policy,
+                policy=auto_policy,
             )
         finally:
             self.busy = False

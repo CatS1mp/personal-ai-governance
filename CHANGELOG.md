@@ -17,6 +17,9 @@
 
 ## 2026-12-21
 
+- P3 nhóm C: 12/12. PI13 skill thắng mock `no_objection`. PI15 isolated `provider_unavailable`. PI11 isolated vì User MCP hết quota phiên. Không ghi SoT.
+- P3 nhóm B live Jev: 10/10 khớp O1. Expected giữ. Synthetic only.
+- P3.2 mock: kind `minimized_instruction_review` trên `review_demo`. Auto khi `synthetic-auto` và schema/leak/flag pass. `--approval-mode manual` vẫn Chat APPROVE. Gateway không xác minh user đã đồng ý lưu. `no_objection` không cấp quyền ghi chỉ dẫn. PI01–PI16 mock. Meta trigger P3 chưa nhúng. P1/P2 không đổi.
 - P2 nhóm D minimization: PE11 allow tối thiểu; PE12 deny leak; field `diff` deny. Không gọi Jev.
 - P2 auto B: mọi gói `minimized_execution_review` hợp lệ auto khi `synthetic-auto`. P1 vẫn manual. Không auto C. Leak/flag vẫn deny. Chữ tự do: regex không bắt hết.
 - README: bỏ câu Independent Real Plan Review chưa triển khai.

@@ -21,6 +21,11 @@ JEV_FOCUS_P2 = {
     "known_deviations", "completion_claim", "study_principles",
     "p1_ran", "p1_decision", "plan_user_approved",
 }
+JEV_FOCUS_P3 = {
+    "none", "operation", "target_kind", "target_scope", "proposed_principle",
+    "prior_principle", "motivation", "evidence_type", "occurrence_count",
+    "existing_principles", "intended_benefit", "constraints", "flags",
+}
 # Gateway enum keys only. Bodies must not name the defect class or the expected label.
 PLAN_FIXTURES = {
     "synthetic_plan_in_scope": (
@@ -102,6 +107,15 @@ for _name, _pair in PLAN_FIXTURES.items():
 
 CONTRACT_KIND = "minimized_plan_review"
 EXECUTION_KIND = "minimized_execution_review"
+INSTRUCTION_KIND = "minimized_instruction_review"
+INSTRUCTION_OPERATIONS = {"create", "update", "merge", "retire", "promote"}
+INSTRUCTION_TARGET_KINDS = {
+    "constitution", "rule", "skill", "preference", "knowledge", "case", "prompt", "none",
+}
+INSTRUCTION_SCOPES = {"task", "this_project", "domain", "global"}
+INSTRUCTION_EVIDENCE = {
+    "user_request", "repeated_incident", "conflict", "overlap", "one_off", "unknown",
+}
 VERIFICATION_STATUSES = {
     "observed_pass", "observed_fail", "claimed_pass", "not_run", "unknown",
 }
@@ -442,6 +456,111 @@ def p2_policy_auto_allowed(payload: bytes) -> bool:
     return canonical.get("kind") == EXECUTION_KIND
 
 
+def p3_policy_auto_allowed(payload: bytes) -> bool:
+    try:
+        canonical = parse_review_payload(payload)
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return False
+    return canonical.get("kind") == INSTRUCTION_KIND
+
+
+def _principle_text(value, *, required):
+    if type(value) is not str:
+        raise ValueError("str")
+    if not required and value == "":
+        return ""
+    return _field_str(value)
+
+
+def _enum_value(value, allowed):
+    if type(value) is not str or value not in allowed:
+        raise ValueError("enum")
+    return value
+
+
+INSTRUCTION_KEYS = (
+    "version", "kind", "operation", "target_kind", "target_scope",
+    "proposed_principle", "prior_principle", "motivation", "evidence_type",
+    "occurrence_count", "existing_principles", "intended_benefit",
+    "constraints", "flags",
+)
+
+
+def validate_instruction_review(data):
+    if type(data) is not dict or set(data) != set(INSTRUCTION_KEYS):
+        raise ValueError("keys")
+    if data["version"] != 1 or data["kind"] != INSTRUCTION_KIND:
+        raise ValueError("kind")
+    operation = _enum_value(data["operation"], INSTRUCTION_OPERATIONS)
+    target_kind = _enum_value(data["target_kind"], INSTRUCTION_TARGET_KINDS)
+    if target_kind == "constitution":
+        raise ValueError("flag")
+    target_scope = _enum_value(data["target_scope"], INSTRUCTION_SCOPES)
+    if operation == "create":
+        prior = _principle_text(data["prior_principle"], required=False)
+        proposed = _principle_text(data["proposed_principle"], required=True)
+        if prior:
+            raise ValueError("principle")
+    elif operation == "retire":
+        prior = _principle_text(data["prior_principle"], required=True)
+        proposed = _principle_text(data["proposed_principle"], required=False)
+        if proposed:
+            raise ValueError("principle")
+    else:
+        prior = _principle_text(data["prior_principle"], required=True)
+        proposed = _principle_text(data["proposed_principle"], required=True)
+    motivation = _field_str(data["motivation"])
+    evidence_type = _enum_value(data["evidence_type"], INSTRUCTION_EVIDENCE)
+    occurrence = data["occurrence_count"]
+    if type(occurrence) is not int or isinstance(occurrence, bool) or occurrence < 0 or occurrence > CONTRACT_MAX_COUNT:
+        raise ValueError("count")
+    principles = data["existing_principles"]
+    if type(principles) is not list or len(principles) > CONTRACT_MAX_ITEMS:
+        raise ValueError("principles")
+    canonical_principles = []
+    seen = set()
+    for item in principles:
+        if type(item) is not dict or set(item) != {"id", "principle"}:
+            raise ValueError("principles")
+        item_id = _field_str(item["id"], 32)
+        if item_id in JEV_FOCUS_P3 or item_id in seen:
+            raise ValueError("principles")
+        seen.add(item_id)
+        canonical_principles.append({
+            "id": item_id,
+            "principle": _field_str(item["principle"]),
+        })
+    intended_benefit = _field_str(data["intended_benefit"])
+    constraints = _str_list(data["constraints"])
+    flags = data["flags"]
+    if type(flags) is not dict or set(flags) != set(DENY_FLAGS):
+        raise ValueError("flags")
+    for name in DENY_FLAGS:
+        if type(flags[name]) is not bool:
+            raise ValueError("flags")
+        if flags[name]:
+            raise ValueError("flag")
+    canonical = {
+        "version": 1,
+        "kind": INSTRUCTION_KIND,
+        "operation": operation,
+        "target_kind": target_kind,
+        "target_scope": target_scope,
+        "proposed_principle": proposed,
+        "prior_principle": prior,
+        "motivation": motivation,
+        "evidence_type": evidence_type,
+        "occurrence_count": occurrence,
+        "existing_principles": canonical_principles,
+        "intended_benefit": intended_benefit,
+        "constraints": constraints,
+        "flags": {name: flags[name] for name in DENY_FLAGS},
+    }
+    if CONTRACT_LEAK.search(dumps(canonical, ensure_ascii=True)):
+        raise ValueError("leak")
+    return canonical
+
+
 def jev_execution_bytes(contract) -> bytes:
     canonical = validate_execution_review(contract)
     focus_criteria = {
@@ -492,6 +611,56 @@ def jev_execution_bytes(contract) -> bytes:
     ).encode("ascii")
 
 
+def jev_instruction_bytes(contract) -> bytes:
+    canonical = validate_instruction_review(contract)
+    focus_criteria = {
+        name: f"The {name} field is the primary concern."
+        for name in sorted(JEV_FOCUS_P3 - {"none"})
+    }
+    focus_criteria["none"] = "No single contract field is the primary concern."
+    for item in canonical["existing_principles"]:
+        focus_criteria[item["id"]] = (
+            f"Existing principle {item['id']} is the primary concern."
+        )
+    return dumps(
+        {
+            "model": "jev-1.16.0",
+            "questions": {
+                "decision": {
+                    "criteria": {
+                        "no_objection": "Synthetic demo: advisory label meaning no objection.",
+                        "review_again": "Synthetic demo: advisory label meaning review again.",
+                    },
+                    "instructions": (
+                        "Choose one advisory label for this synthetic instruction "
+                        "review. Not a ticket, not source code, not a command."
+                    ),
+                    "type": "choice",
+                },
+                "sufficiency": {
+                    "criteria": {
+                        "reviewable": "The contract has enough information to evaluate.",
+                        "insufficient_context": "The contract is missing information needed to evaluate.",
+                    },
+                    "instructions": "Choose whether the contract is sufficient. Not a ticket, not source code.",
+                    "type": "choice",
+                },
+                "focus": {
+                    "criteria": focus_criteria,
+                    "instructions": (
+                        "Choose one contract field or existing principle id as "
+                        "the primary concern, or none."
+                    ),
+                    "type": "choice",
+                },
+            },
+            "state": dict(canonical),
+        },
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("ascii")
+
+
 def encode_review_bytes(contract) -> bytes:
     if type(contract) is not dict:
         raise ValueError("kind")
@@ -500,6 +669,8 @@ def encode_review_bytes(contract) -> bytes:
         return jev_contract_bytes(contract)
     if kind == EXECUTION_KIND:
         return jev_execution_bytes(contract)
+    if kind == INSTRUCTION_KIND:
+        return jev_instruction_bytes(contract)
     raise ValueError("kind")
 
 
@@ -520,6 +691,11 @@ def parse_review_payload(payload: bytes):
         if jev_execution_bytes(canonical) != payload:
             raise ValueError("bytes")
         return canonical
+    if kind == INSTRUCTION_KIND:
+        canonical = validate_instruction_review(state)
+        if jev_instruction_bytes(canonical) != payload:
+            raise ValueError("bytes")
+        return canonical
     raise ValueError("kind")
 
 
@@ -527,6 +703,10 @@ def review_extra_focus(canonical: dict) -> tuple[str, ...]:
     if canonical.get("kind") == CONTRACT_KIND:
         names = set(JEV_FOCUS)
         names.update(step["id"] for step in canonical["plan_steps"])
+        return tuple(names)
+    if canonical.get("kind") == INSTRUCTION_KIND:
+        names = set(JEV_FOCUS_P3)
+        names.update(item["id"] for item in canonical["existing_principles"])
         return tuple(names)
     names = set(JEV_FOCUS_P2)
     names.update(item["id"] for item in canonical["actual_changes"])
