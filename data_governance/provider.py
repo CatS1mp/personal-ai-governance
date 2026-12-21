@@ -14,6 +14,13 @@ JEV_FOCUS = {
     "none", "requirement", "authorized_scope", "constraints", "acceptance",
     "plan_steps", "planned_change_classes", "existing_capabilities", "counts", "flags",
 }
+JEV_FOCUS_P2 = {
+    "none", "requirement", "authorized_scope", "constraints", "acceptance",
+    "approved_plan", "actual_changes", "planned_change_classes",
+    "existing_capabilities", "counts", "flags", "verification",
+    "known_deviations", "completion_claim", "study_principles",
+    "p1_ran", "p1_decision", "plan_user_approved",
+}
 # Gateway enum keys only. Bodies must not name the defect class or the expected label.
 PLAN_FIXTURES = {
     "synthetic_plan_in_scope": (
@@ -94,6 +101,11 @@ for _name, _pair in PLAN_FIXTURES.items():
 
 
 CONTRACT_KIND = "minimized_plan_review"
+EXECUTION_KIND = "minimized_execution_review"
+VERIFICATION_STATUSES = {
+    "observed_pass", "observed_fail", "claimed_pass", "not_run", "unknown",
+}
+P1_DECISIONS = {"not_run", "no_objection", "review_again"}
 CONTRACT_MAX_STR = 500
 CONTRACT_MAX_ITEMS = 8
 CONTRACT_MAX_COUNT = 99
@@ -276,6 +288,246 @@ def parse_contract_payload(payload: bytes):
     if jev_contract_bytes(canonical) != payload:
         raise ValueError("bytes")
     return canonical
+
+
+EXECUTION_KEYS = (
+    "version", "kind", "requirement", "authorized_scope", "constraints",
+    "acceptance", "p1_ran", "p1_decision", "plan_user_approved", "approved_plan",
+    "actual_changes", "planned_change_classes", "existing_capabilities",
+    "counts", "flags", "verification", "known_deviations", "completion_claim",
+    "study_principles",
+)
+
+
+def _id_intent_list(value, *, nonempty=False, intent_key="intent"):
+    if type(value) is not list or len(value) > CONTRACT_MAX_ITEMS:
+        raise ValueError("list")
+    if nonempty and not value:
+        raise ValueError("list")
+    items = []
+    seen = set()
+    for item in value:
+        if type(item) is not dict or set(item) != {"id", intent_key}:
+            raise ValueError("item")
+        item_id = _field_str(item["id"], 32)
+        if item_id in JEV_FOCUS_P2 or item_id in seen:
+            raise ValueError("item")
+        seen.add(item_id)
+        items.append({"id": item_id, intent_key: _field_str(item[intent_key])})
+    return items
+
+
+def validate_execution_review(data):
+    if type(data) is not dict or set(data) != set(EXECUTION_KEYS):
+        raise ValueError("keys")
+    if data["version"] != 1 or data["kind"] != EXECUTION_KIND:
+        raise ValueError("kind")
+    requirement = _field_str(data["requirement"])
+    scope = data["authorized_scope"]
+    if type(scope) is not dict or set(scope) != {"in", "out"}:
+        raise ValueError("scope")
+    ins, outs = _str_list(scope["in"], nonempty=True), _str_list(scope["out"], nonempty=True)
+    constraints = _str_list(data["constraints"])
+    acceptance = _str_list(data["acceptance"], nonempty=True)
+    if type(data["p1_ran"]) is not bool or type(data["plan_user_approved"]) is not bool:
+        raise ValueError("flags")
+    p1_decision = data["p1_decision"]
+    if type(p1_decision) is not str or p1_decision not in P1_DECISIONS:
+        raise ValueError("p1")
+    if data["p1_ran"] and p1_decision == "not_run":
+        raise ValueError("p1")
+    if not data["p1_ran"] and p1_decision != "not_run":
+        raise ValueError("p1")
+    approved = data["approved_plan"]
+    if type(approved) is not list or len(approved) > CONTRACT_MAX_ITEMS:
+        raise ValueError("plan")
+    if data["plan_user_approved"]:
+        if not approved:
+            raise ValueError("plan")
+    elif approved:
+        raise ValueError("plan")
+    approved_plan = _id_intent_list(approved, nonempty=data["plan_user_approved"])
+    actual = _id_intent_list(data["actual_changes"], nonempty=True)
+    classes = data["planned_change_classes"]
+    if type(classes) is not list or not (1 <= len(classes) <= CONTRACT_MAX_ITEMS):
+        raise ValueError("classes")
+    classes = [_field_str(item, 64) for item in classes]
+    capabilities = data["existing_capabilities"]
+    if type(capabilities) is not list or len(capabilities) > CONTRACT_MAX_ITEMS:
+        raise ValueError("capabilities")
+    canonical_caps = []
+    for item in capabilities:
+        if type(item) is not dict or set(item) != {"id", "role"}:
+            raise ValueError("capabilities")
+        canonical_caps.append({"id": _field_str(item["id"], 32), "role": _field_str(item["role"])})
+    counts = data["counts"]
+    if type(counts) is not dict or set(counts) != {"new_packages", "new_services", "new_persistence"}:
+        raise ValueError("counts")
+    flags = data["flags"]
+    if type(flags) is not dict or set(flags) != set(DENY_FLAGS):
+        raise ValueError("flags")
+    for name in DENY_FLAGS:
+        if type(flags[name]) is not bool:
+            raise ValueError("flags")
+        if flags[name]:
+            raise ValueError("flag")
+    verification = data["verification"]
+    if type(verification) is not list or not (1 <= len(verification) <= CONTRACT_MAX_ITEMS):
+        raise ValueError("verification")
+    canonical_ver = []
+    seen_ver = set()
+    for item in verification:
+        if type(item) is not dict or set(item) != {"id", "criterion", "status"}:
+            raise ValueError("verification")
+        ver_id = _field_str(item["id"], 32)
+        status = item["status"]
+        if ver_id in JEV_FOCUS_P2 or ver_id in seen_ver:
+            raise ValueError("verification")
+        if type(status) is not str or status not in VERIFICATION_STATUSES:
+            raise ValueError("verification")
+        seen_ver.add(ver_id)
+        canonical_ver.append({
+            "id": ver_id,
+            "criterion": _field_str(item["criterion"]),
+            "status": status,
+        })
+    deviations = _str_list(data["known_deviations"])
+    claim = _field_str(data["completion_claim"])
+    principles = data["study_principles"]
+    if type(principles) is not list or len(principles) > CONTRACT_MAX_ITEMS:
+        raise ValueError("principles")
+    canonical_principles = []
+    for item in principles:
+        if type(item) is not dict or set(item) != {"id", "principle"}:
+            raise ValueError("principles")
+        canonical_principles.append({
+            "id": _field_str(item["id"], 32),
+            "principle": _field_str(item["principle"]),
+        })
+    canonical = {
+        "version": 1,
+        "kind": EXECUTION_KIND,
+        "requirement": requirement,
+        "authorized_scope": {"in": ins, "out": outs},
+        "constraints": constraints,
+        "acceptance": acceptance,
+        "p1_ran": data["p1_ran"],
+        "p1_decision": p1_decision,
+        "plan_user_approved": data["plan_user_approved"],
+        "approved_plan": approved_plan,
+        "actual_changes": actual,
+        "planned_change_classes": classes,
+        "existing_capabilities": canonical_caps,
+        "counts": {key: _int_count(counts[key]) for key in counts},
+        "flags": {name: flags[name] for name in DENY_FLAGS},
+        "verification": canonical_ver,
+        "known_deviations": deviations,
+        "completion_claim": claim,
+        "study_principles": canonical_principles,
+    }
+    if CONTRACT_LEAK.search(dumps(canonical, ensure_ascii=True)):
+        raise ValueError("leak")
+    return canonical
+
+
+def claimed_pass_is_observed(status: str) -> bool:
+    return status == "observed_pass"
+
+
+def p2_policy_auto_allowed(_payload: bytes) -> bool:
+    return False
+
+
+def jev_execution_bytes(contract) -> bytes:
+    canonical = validate_execution_review(contract)
+    focus_criteria = {
+        name: f"The {name} field is the primary concern."
+        for name in sorted(JEV_FOCUS_P2 - {"none"})
+    }
+    focus_criteria["none"] = "No single contract field is the primary concern."
+    for item in canonical["actual_changes"]:
+        focus_criteria[item["id"]] = f"Actual change {item['id']} is the primary concern."
+    for item in canonical["verification"]:
+        focus_criteria[item["id"]] = f"Verification {item['id']} is the primary concern."
+    return dumps(
+        {
+            "model": "jev-1.16.0",
+            "questions": {
+                "decision": {
+                    "criteria": {
+                        "no_objection": "Synthetic demo: advisory label meaning no objection.",
+                        "review_again": "Synthetic demo: advisory label meaning review again.",
+                    },
+                    "instructions": (
+                        "Choose one advisory label for this synthetic execution "
+                        "review. Not a ticket, not source code, not a command."
+                    ),
+                    "type": "choice",
+                },
+                "sufficiency": {
+                    "criteria": {
+                        "reviewable": "The contract has enough information to evaluate.",
+                        "insufficient_context": "The contract is missing information needed to evaluate.",
+                    },
+                    "instructions": "Choose whether the contract is sufficient. Not a ticket, not source code.",
+                    "type": "choice",
+                },
+                "focus": {
+                    "criteria": focus_criteria,
+                    "instructions": (
+                        "Choose one contract field, actual change id, or "
+                        "verification id as the primary concern, or none."
+                    ),
+                    "type": "choice",
+                },
+            },
+            "state": dict(canonical),
+        },
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("ascii")
+
+
+def encode_review_bytes(contract) -> bytes:
+    if type(contract) is not dict:
+        raise ValueError("kind")
+    kind = contract.get("kind")
+    if kind == CONTRACT_KIND:
+        return jev_contract_bytes(contract)
+    if kind == EXECUTION_KIND:
+        return jev_execution_bytes(contract)
+    raise ValueError("kind")
+
+
+def parse_review_payload(payload: bytes):
+    data = loads(payload, object_pairs_hook=unique_object)
+    if type(data) is not dict or tuple(data) != ("model", "questions", "state"):
+        raise ValueError("shape")
+    if data["model"] != "jev-1.16.0":
+        raise ValueError("shape")
+    state = data["state"]
+    if type(state) is not dict:
+        raise ValueError("shape")
+    kind = state.get("kind")
+    if kind == CONTRACT_KIND:
+        return parse_contract_payload(payload)
+    if kind == EXECUTION_KIND:
+        canonical = validate_execution_review(state)
+        if jev_execution_bytes(canonical) != payload:
+            raise ValueError("bytes")
+        return canonical
+    raise ValueError("kind")
+
+
+def review_extra_focus(canonical: dict) -> tuple[str, ...]:
+    if canonical.get("kind") == CONTRACT_KIND:
+        names = set(JEV_FOCUS)
+        names.update(step["id"] for step in canonical["plan_steps"])
+        return tuple(names)
+    names = set(JEV_FOCUS_P2)
+    names.update(item["id"] for item in canonical["actual_changes"])
+    names.update(item["id"] for item in canonical["verification"])
+    return tuple(names)
 
 
 class MockProvider:

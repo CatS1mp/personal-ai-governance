@@ -15,6 +15,11 @@
 - MVP: constitution, meta rule, instruction-governance, registry, template case/proposal, adapter Cursor, test lint/fixture.
 - Index legacy `external-live` (không copy nội dung).
 
+## 2026-12-21
+
+- P2 nhóm B live Jev: 9/9. PE08 `insufficient_context`. Expected giữ. Synthetic only. Auto P2 vẫn chưa bật.
+- P2.2: kind `minimized_execution_review` trên `review_demo`. P1 contract vẫn manual. P2 mock manual. Auto động **chưa** bật (`p2_policy_auto_allowed` = false). `claimed_pass` ≠ `observed_pass`. PE01–PE14 mock.
+
 ## 2026-12-20
 
 - O3 live Jev: DC02 `S2`; DC03/06/08/09 `S1`; DC01/11 `none`. Expected field-level giữ.

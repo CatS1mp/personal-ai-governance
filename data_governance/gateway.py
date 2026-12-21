@@ -15,8 +15,8 @@ from uuid import RFC_4122, UUID, uuid4
 
 from .provider import (
     JEV_FOCUS, JEV_SUFFICIENCY, JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES,
-    JevProvider, MockProvider, jev_contract_bytes, parse_contract_payload,
-    read_jev_key,
+    JevProvider, MockProvider, encode_review_bytes, parse_review_payload,
+    read_jev_key, review_extra_focus,
 )
 
 TOOL = "review_demo"
@@ -95,7 +95,7 @@ def approval_cli(state, request_id, *, destination=DESTINATION, templates=TEMPLA
         if request != expected:
             return False
         if payload not in templates.values():
-            parse_contract_payload(payload)
+            parse_review_payload(payload)
         print(json.dumps({**expected, "payload": payload.decode("ascii")}, indent=2))
         if input("Type APPROVE to send these bytes: ") != "APPROVE":
             return False
@@ -180,7 +180,7 @@ class Gateway:
         templated = payload in self.templates.values()
         if not templated:
             try:
-                parse_contract_payload(payload)
+                parse_review_payload(payload)
             except (ValueError, TypeError, KeyError, RecursionError):
                 return False
         elif self.approval_mode == "synthetic-auto" and payload in self.auto_payloads:
@@ -229,7 +229,7 @@ class Gateway:
             payload = self.templates[scenario]
         elif keys == {"contract"}:
             try:
-                payload = jev_contract_bytes(arguments["contract"])
+                payload = encode_review_bytes(arguments["contract"])
             except (ValueError, TypeError, KeyError, RecursionError):
                 return "invalid_input", None
             if self.busy:
@@ -291,7 +291,7 @@ class Gateway:
             if self.clock() - float(queued_at) > self.approval_timeout:
                 path.unlink(missing_ok=True)
                 return None
-            parse_contract_payload(payload)
+            parse_review_payload(payload)
             path.unlink(missing_ok=True)
             return payload
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
@@ -333,9 +333,7 @@ class Gateway:
             extra_focus = ()
             contract = False
             try:
-                extra_focus = tuple(
-                    step["id"] for step in parse_contract_payload(payload)["plan_steps"]
-                )
+                extra_focus = review_extra_focus(parse_review_payload(payload))
                 contract = True
             except (ValueError, TypeError, KeyError, RecursionError):
                 pass
