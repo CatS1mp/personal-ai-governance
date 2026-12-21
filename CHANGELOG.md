@@ -17,6 +17,7 @@
 
 ## 2026-12-21
 
+- Tách tool MCP: `review_plan` / `review_execution` / `review_instruction`. `review_demo` chỉ A1 scenario. Server `data-governance`. Kind sai tool → `denied`. P1 vẫn manual; P2/P3 auto giữ. User dán meta tên tool.
 - PROP-20261221-02: duyệt nhúng trigger P3 vào meta. Update `RULE-META-GOVERNANCE-001`. Không bump version registry.
 - P3 meta trigger: user dán. Sau khi user đồng ý nội dung lưu, Agent gọi `minimized_instruction_review` trước khi ghi chỉ dẫn bền vững. P2 và P3 auto khi `synthetic-auto`. P1 vẫn manual. P3 `no_objection` không cấp quyền ghi.
 - T01–T08 sau nhúng P3: user bảo đánh pass toàn bộ. Chat này không gửi lại tám prompt đo.

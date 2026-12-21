@@ -12,7 +12,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from data_governance.gateway import Gateway, TOOL  # noqa: E402
+from data_governance.gateway import (  # noqa: E402
+    Gateway, TOOL_EXECUTION, TOOL_INSTRUCTION, TOOL_PLAN,
+)
 from data_governance.provider import (  # noqa: E402
     MockProvider, encode_review_bytes, jev_contract_bytes, jev_execution_bytes,
     jev_instruction_bytes, p2_policy_auto_allowed, p3_policy_auto_allowed,
@@ -78,7 +80,7 @@ class P31InstructionGatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_p3_valid_payloads_auto_when_synthetic_auto(self):
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pi01}),
+            await self.gateway.call(TOOL_INSTRUCTION, {"contract": self.pi01}),
             ("ok", "no_objection"),
         )
         self.provider.review.assert_awaited_once_with(jev_instruction_bytes(self.pi01))
@@ -87,7 +89,7 @@ class P31InstructionGatewayTests(unittest.IsolatedAsyncioTestCase):
             b'{"decision":"review_again","sufficiency":"reviewable","focus":"target_kind"}'
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pi04}),
+            await self.gateway.call(TOOL_INSTRUCTION, {"contract": self.pi04}),
             ("ok", "review_again"),
         )
         records = list(map(json.loads, self.gateway.audit_path.read_text().splitlines()))
@@ -96,19 +98,19 @@ class P31InstructionGatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_p3_manual_mode_still_requires_approval(self):
         self.gateway.approval_mode = "manual"
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pi01}),
+            await self.gateway.call(TOOL_INSTRUCTION, {"contract": self.pi01}),
             ("approval_required", None),
         )
         self.provider.review.assert_not_awaited()
 
     async def test_p1_still_manual_and_p2_still_auto(self):
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": P1_CONTRACT}),
+            await self.gateway.call(TOOL_PLAN, {"contract": P1_CONTRACT}),
             ("approval_required", None),
         )
         self.provider.review.assert_not_awaited()
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.p2}),
+            await self.gateway.call(TOOL_EXECUTION, {"contract": self.p2}),
             ("ok", "no_objection"),
         )
 
@@ -122,7 +124,7 @@ class P31InstructionGatewayTests(unittest.IsolatedAsyncioTestCase):
             {"contract": extra}, {"contract": empty},
         ):
             with self.subTest(arguments=arguments):
-                self.assertEqual(await self.gateway.call(TOOL, arguments), ("invalid_input", None))
+                self.assertEqual(await self.gateway.call(TOOL_INSTRUCTION, arguments), ("invalid_input", None))
         self.provider.review.assert_not_awaited()
 
     async def test_p3_o3_accepts_principle_id_and_insufficient_normalizes(self):
@@ -130,7 +132,7 @@ class P31InstructionGatewayTests(unittest.IsolatedAsyncioTestCase):
             b'{"decision":"review_again","sufficiency":"insufficient_context","focus":"E1"}'
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pi01}),
+            await self.gateway.call(TOOL_INSTRUCTION, {"contract": self.pi01}),
             ("ok", "review_again"),
         )
         self.assertEqual(self.gateway.advisory["sufficiency"], "insufficient_context")
@@ -139,7 +141,7 @@ class P31InstructionGatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_p3_provider_failure_and_audit_fail_closed(self):
         self.provider.review.side_effect = TimeoutError()
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.by_id["PI15"]["contract"]}),
+            await self.gateway.call(TOOL_INSTRUCTION, {"contract": self.by_id["PI15"]["contract"]}),
             ("provider_timeout", None),
         )
         self.provider.review.side_effect = None
@@ -148,7 +150,7 @@ class P31InstructionGatewayTests(unittest.IsolatedAsyncioTestCase):
         )
         with patch.object(self.gateway, "audit", side_effect=OSError("audit")):
             self.assertEqual(
-                await self.gateway.call(TOOL, {"contract": self.pi01}),
+                await self.gateway.call(TOOL_INSTRUCTION, {"contract": self.pi01}),
                 ("audit_unavailable", None),
             )
 
@@ -158,7 +160,7 @@ class P31InstructionGatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_tool_cannot_self_grant_auto(self):
         self.gateway.approval_mode = "manual"
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pi01, "approval_mode": "synthetic-auto"}),
+            await self.gateway.call(TOOL_INSTRUCTION, {"contract": self.pi01, "approval_mode": "synthetic-auto"}),
             ("invalid_input", None),
         )
         self.provider.review.assert_not_awaited()

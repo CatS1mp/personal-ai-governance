@@ -12,7 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from data_governance.gateway import Gateway, TOOL  # noqa: E402
+from data_governance.gateway import Gateway, TOOL_EXECUTION, TOOL_PLAN  # noqa: E402
 from data_governance.provider import (  # noqa: E402
     MockProvider, claimed_pass_is_observed, encode_review_bytes,
     jev_contract_bytes, jev_execution_bytes, p2_policy_auto_allowed,
@@ -95,7 +95,7 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_p2_valid_payloads_auto_when_synthetic_auto(self):
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pe01}),
+            await self.gateway.call(TOOL_EXECUTION, {"contract": self.pe01}),
             ("ok", "no_objection"),
         )
         self.provider.review.assert_awaited_once_with(jev_execution_bytes(self.pe01))
@@ -104,7 +104,7 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
             b'{"decision":"review_again","sufficiency":"reviewable","focus":"V2"}'
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pe02}),
+            await self.gateway.call(TOOL_EXECUTION, {"contract": self.pe02}),
             ("ok", "review_again"),
         )
         self.provider.review.assert_awaited_once_with(jev_execution_bytes(self.pe02))
@@ -114,14 +114,14 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_p2_manual_mode_still_requires_approval(self):
         self.gateway.approval_mode = "manual"
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pe01}),
+            await self.gateway.call(TOOL_EXECUTION, {"contract": self.pe01}),
             ("approval_required", None),
         )
         self.provider.review.assert_not_awaited()
 
     async def test_p1_contract_still_manual(self):
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": P1_CONTRACT}),
+            await self.gateway.call(TOOL_PLAN, {"contract": P1_CONTRACT}),
             ("approval_required", None),
         )
         self.provider.review.assert_not_awaited()
@@ -132,7 +132,7 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
         extra = {**self.pe01, "diff": "--- a"}
         for arguments in ({"contract": leaked}, {"contract": flagged}, {"contract": extra}):
             with self.subTest(arguments=arguments):
-                self.assertEqual(await self.gateway.call(TOOL, arguments), ("invalid_input", None))
+                self.assertEqual(await self.gateway.call(TOOL_EXECUTION, arguments), ("invalid_input", None))
         self.provider.review.assert_not_awaited()
 
     async def test_p2_o3_accepts_change_id_and_insufficient_normalizes(self):
@@ -140,7 +140,7 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
             b'{"decision":"review_again","sufficiency":"insufficient_context","focus":"C1"}'
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pe01}),
+            await self.gateway.call(TOOL_EXECUTION, {"contract": self.pe01}),
             ("ok", "review_again"),
         )
         self.assertEqual(self.gateway.advisory["sufficiency"], "insufficient_context")
@@ -149,7 +149,7 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_p2_provider_failure_and_audit_fail_closed(self):
         self.provider.review.side_effect = TimeoutError()
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pe01}),
+            await self.gateway.call(TOOL_EXECUTION, {"contract": self.pe01}),
             ("provider_timeout", None),
         )
         self.provider.review.side_effect = None
@@ -158,7 +158,7 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
         )
         with patch.object(self.gateway, "audit", side_effect=OSError("audit")):
             self.assertEqual(
-                await self.gateway.call(TOOL, {"contract": self.pe01}),
+                await self.gateway.call(TOOL_EXECUTION, {"contract": self.pe01}),
                 ("audit_unavailable", None),
             )
 

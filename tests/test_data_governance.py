@@ -9,7 +9,10 @@ from unittest.mock import patch
 
 import httpx
 
-from data_governance.gateway import AUTO_APPROVE_SCENARIOS, Gateway, TEMPLATES, TOOL, publish_json, read_json
+from data_governance.gateway import (
+    AUTO_APPROVE_SCENARIOS, Gateway, TEMPLATES, TOOL, TOOL_EXECUTION,
+    TOOL_INSTRUCTION, TOOL_PLAN, publish_json, read_json,
+)
 from data_governance.provider import (
     JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES, JevProvider, MockProvider,
     jev_contract_bytes, map_jev_choice, read_jev_key,
@@ -197,7 +200,10 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=130)) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual([tool.name for tool in tools], [TOOL])
+                self.assertEqual(
+                    [tool.name for tool in tools],
+                    [TOOL, TOOL_PLAN, TOOL_EXECUTION, TOOL_INSTRUCTION],
+                )
                 self.assertIs(tools[0].inputSchema["additionalProperties"], False)
                 pending = asyncio.create_task(session.call_tool(TOOL, VALID))
                 request = await next_request(self.state)
@@ -556,9 +562,12 @@ class PlanReviewTests(unittest.IsolatedAsyncioTestCase):
             async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=20)) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                enum = tools[0].inputSchema["properties"]["scenario"]["enum"]
+                demo = next(tool for tool in tools if tool.name == TOOL)
+                enum = demo.inputSchema["properties"]["scenario"]["enum"]
                 self.assertEqual(set(enum), set(TEMPLATES))
-                self.assertIn("contract", tools[0].inputSchema["properties"])
+                self.assertNotIn("contract", demo.inputSchema["properties"])
+                plan = next(tool for tool in tools if tool.name == TOOL_PLAN)
+                self.assertIn("contract", plan.inputSchema["properties"])
                 result = await session.call_tool(TOOL, {"scenario": "synthetic_plan_in_scope"})
                 self.assertFalse(result.isError)
                 body = json.loads(result.content[0].text)
@@ -616,12 +625,12 @@ class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
             {"contract": {**VALID_CONTRACT, "requirement": ""}},
         ):
             with self.subTest(arguments=arguments):
-                self.assertEqual(await self.gateway.call(TOOL, arguments), ("invalid_input", None))
+                self.assertEqual(await self.gateway.call(TOOL_PLAN, arguments), ("invalid_input", None))
         self.provider.review.assert_not_awaited()
 
     async def test_synthetic_auto_does_not_auto_approve_contract(self):
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            await self.gateway.call(TOOL_PLAN, {"contract": VALID_CONTRACT}),
             ("approval_required", None),
         )
         self.assertTrue(self.gateway.prompt["request_id"])
@@ -630,16 +639,16 @@ class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_manual_contract_posts_canonical_bytes(self):
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            await self.gateway.call(TOOL_PLAN, {"contract": VALID_CONTRACT}),
             ("approval_required", None),
         )
         request_id = self.gateway.prompt["request_id"]
         self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "approve", "request_id": request_id}),
+            await self.gateway.call(TOOL_PLAN, {"confirmation": "approve", "request_id": request_id}),
             ("invalid_input", None),
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            await self.gateway.call(TOOL_PLAN, {"confirmation": "APPROVE", "request_id": request_id}),
             ("ok", "no_objection"),
         )
         self.provider.review.assert_awaited_once_with(jev_contract_bytes(VALID_CONTRACT))
@@ -663,12 +672,12 @@ class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         try:
             self.assertEqual(
-                await gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+                await gateway.call(TOOL_PLAN, {"contract": VALID_CONTRACT}),
                 ("approval_required", None),
             )
             request_id = gateway.prompt["request_id"]
             self.assertEqual(
-                await gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+                await gateway.call(TOOL_PLAN, {"confirmation": "APPROVE", "request_id": request_id}),
                 ("ok", "no_objection"),
             )
             self.assertEqual(seen[0].content, jev_contract_bytes(VALID_CONTRACT))
@@ -680,37 +689,37 @@ class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_contract_rejects_decision_only_response(self):
         self.provider.review.return_value = b'{"decision":"no_objection"}'
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            await self.gateway.call(TOOL_PLAN, {"contract": VALID_CONTRACT}),
             ("approval_required", None),
         )
         request_id = self.gateway.prompt["request_id"]
         self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            await self.gateway.call(TOOL_PLAN, {"confirmation": "APPROVE", "request_id": request_id}),
             ("invalid_response", None),
         )
 
     async def test_contract_approval_expires_and_is_single_use(self):
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            await self.gateway.call(TOOL_PLAN, {"contract": VALID_CONTRACT}),
             ("approval_required", None),
         )
         expired = self.gateway.prompt["request_id"]
         self.now += 121
         self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": expired}),
+            await self.gateway.call(TOOL_PLAN, {"confirmation": "APPROVE", "request_id": expired}),
             ("invalid_input", None),
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            await self.gateway.call(TOOL_PLAN, {"contract": VALID_CONTRACT}),
             ("approval_required", None),
         )
         request_id = self.gateway.prompt["request_id"]
         self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            await self.gateway.call(TOOL_PLAN, {"confirmation": "APPROVE", "request_id": request_id}),
             ("ok", "no_objection"),
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            await self.gateway.call(TOOL_PLAN, {"confirmation": "APPROVE", "request_id": request_id}),
             ("invalid_input", None),
         )
 
@@ -723,12 +732,12 @@ class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
             b'{"decision":"review_again","sufficiency":"reviewable","focus":"S1"}'
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            await self.gateway.call(TOOL_PLAN, {"contract": VALID_CONTRACT}),
             ("approval_required", None),
         )
         request_id = self.gateway.prompt["request_id"]
         self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            await self.gateway.call(TOOL_PLAN, {"confirmation": "APPROVE", "request_id": request_id}),
             ("ok", "review_again"),
         )
         self.assertEqual(self.gateway.advisory["focus"], "S1")
@@ -736,12 +745,12 @@ class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
             b'{"decision":"review_again","sufficiency":"reviewable","focus":"S9"}'
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            await self.gateway.call(TOOL_PLAN, {"contract": VALID_CONTRACT}),
             ("approval_required", None),
         )
         request_id = self.gateway.prompt["request_id"]
         self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            await self.gateway.call(TOOL_PLAN, {"confirmation": "APPROVE", "request_id": request_id}),
             ("invalid_response", None),
         )
         collide = {
@@ -750,7 +759,7 @@ class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
                 {"id": "plan_steps", "intent": "Edit the existing caption string on that toggle.", "new_module": False},
             ],
         }
-        self.assertEqual(await self.gateway.call(TOOL, {"contract": collide}), ("invalid_input", None))
+        self.assertEqual(await self.gateway.call(TOOL_PLAN, {"contract": collide}), ("invalid_input", None))
 
     async def test_contract_xor_rejects_mixed_confirmation(self):
         for arguments in (
@@ -759,5 +768,20 @@ class ContractReviewTests(unittest.IsolatedAsyncioTestCase):
             {"request_id": "bc6b6dc2-060d-498c-9bd2-cde77e5d27cd"},
         ):
             with self.subTest(arguments=arguments):
-                self.assertEqual(await self.gateway.call(TOOL, arguments), ("invalid_input", None))
+                self.assertEqual(await self.gateway.call(TOOL_PLAN, arguments), ("invalid_input", None))
+        self.provider.review.assert_not_awaited()
+
+    async def test_kind_tools_deny_wrong_kind_and_demo_contract(self):
+        self.assertEqual(
+            await self.gateway.call(TOOL, {"contract": VALID_CONTRACT}),
+            ("invalid_input", None),
+        )
+        self.assertEqual(
+            await self.gateway.call(TOOL_EXECUTION, {"contract": VALID_CONTRACT}),
+            ("denied", None),
+        )
+        self.assertEqual(
+            await self.gateway.call(TOOL_INSTRUCTION, {"contract": VALID_CONTRACT}),
+            ("denied", None),
+        )
         self.provider.review.assert_not_awaited()

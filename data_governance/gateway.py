@@ -14,12 +14,23 @@ from time import monotonic
 from uuid import RFC_4122, UUID, uuid4
 
 from .provider import (
+    CONTRACT_KIND, EXECUTION_KIND, INSTRUCTION_KIND,
     JEV_FOCUS, JEV_SUFFICIENCY, JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES,
     JevProvider, MockProvider, encode_review_bytes, p2_policy_auto_allowed,
     p3_policy_auto_allowed, parse_review_payload, read_jev_key, review_extra_focus,
 )
 
 TOOL = "review_demo"
+TOOL_PLAN = "review_plan"
+TOOL_EXECUTION = "review_execution"
+TOOL_INSTRUCTION = "review_instruction"
+SERVER_NAME = "data-governance"
+KIND_BY_TOOL = {
+    TOOL_PLAN: CONTRACT_KIND,
+    TOOL_EXECUTION: EXECUTION_KIND,
+    TOOL_INSTRUCTION: INSTRUCTION_KIND,
+}
+TOOLS = (TOOL, TOOL_PLAN, TOOL_EXECUTION, TOOL_INSTRUCTION)
 DESTINATION = "mock-local"
 POLICY_VERSION = 1
 TEMPLATES = {
@@ -33,16 +44,23 @@ for _name, (_requirement, _plan) in PLAN_FIXTURES.items():
         ensure_ascii=True,
     ).encode("ascii")
 AUTO_APPROVE_SCENARIOS = frozenset(PLAN_FIXTURES)
-SCHEMA = {
+DEMO_SCHEMA = {
     "type": "object",
     "properties": {
         "scenario": {"type": "string", "enum": list(TEMPLATES)},
+    },
+    "additionalProperties": False,
+}
+CONTRACT_SCHEMA = {
+    "type": "object",
+    "properties": {
         "contract": {"type": "object"},
         "request_id": {"type": "string"},
         "confirmation": {"type": "string"},
     },
     "additionalProperties": False,
 }
+SCHEMA = DEMO_SCHEMA
 DECISIONS = {"review_again", "no_objection"}
 AUDIT_LIMIT = 1024 * 1024
 CHECKOUT = Path(__file__).resolve().parents[1]
@@ -215,14 +233,16 @@ class Gateway:
         return self.calls < 10 and len(self.recent_calls) < 5
 
     async def call(self, name, arguments):
-        if name != TOOL:
+        if name not in TOOLS:
             return "denied", None
         self.advisory = {}
         self.prompt = {}
         if type(arguments) is not dict:
             return "invalid_input", None
         keys = arguments.keys()
-        if keys == {"scenario"}:
+        if name == TOOL:
+            if keys != {"scenario"}:
+                return "invalid_input", None
             scenario = arguments["scenario"]
             if type(scenario) is not str or scenario not in self.templates:
                 return "invalid_input", None
@@ -230,8 +250,11 @@ class Gateway:
         elif keys == {"contract"}:
             try:
                 payload = encode_review_bytes(arguments["contract"])
+                kind = parse_review_payload(payload)["kind"]
             except (ValueError, TypeError, KeyError, RecursionError):
                 return "invalid_input", None
+            if kind != KIND_BY_TOOL[name]:
+                return "denied", None
             auto_policy = (
                 self.approval_mode == "synthetic-auto"
                 and (
@@ -244,13 +267,15 @@ class Gateway:
                     return "busy", None
                 self.busy = True
                 try:
-                    return self.queue_contract(payload)
+                    return self.queue_contract(payload, name)
                 finally:
                     self.busy = False
         elif keys == {"request_id", "confirmation"}:
-            payload = self.take_confirmed_contract(
-                arguments["request_id"], arguments["confirmation"],
+            payload, error = self.take_confirmed_contract(
+                arguments["request_id"], arguments["confirmation"], name,
             )
+            if error is not None:
+                return error, None
             if payload is None:
                 return "invalid_input", None
         else:
@@ -275,11 +300,16 @@ class Gateway:
         finally:
             self.busy = False
 
-    def queue_contract(self, payload):
+    def queue_contract(self, payload, tool):
         request_id = str(uuid4())
         nonce = uuid4().hex
         binding = approval_binding(request_id, nonce, payload, self.destination)
-        record = {**binding, "payload": payload.decode("ascii"), "queued_at": self.clock()}
+        record = {
+            **binding,
+            "payload": payload.decode("ascii"),
+            "queued_at": self.clock(),
+            "tool": tool,
+        }
         try:
             publish_json(self.state / f"{request_id}.request.json", record)
         except OSError:
@@ -292,30 +322,35 @@ class Gateway:
         }
         return "approval_required", None
 
-    def take_confirmed_contract(self, request_id, confirmation):
+    def take_confirmed_contract(self, request_id, confirmation, tool):
         if confirmation != "APPROVE" or type(request_id) is not str:
-            return None
+            return None, None
         try:
             identifier = UUID(request_id)
             if str(identifier) != request_id or identifier.variant != RFC_4122 or identifier.version != 4:
-                return None
+                return None, None
             path = self.state / f"{request_id}.request.json"
             record = read_json(path)
             payload = record.pop("payload").encode("ascii")
             queued_at = record.pop("queued_at")
+            queued_tool = record.pop("tool")
             expected = approval_binding(request_id, record["nonce"], payload, self.destination)
             if record != expected:
-                return None
+                return None, None
+            if queued_tool != tool:
+                return None, "denied"
             if type(queued_at) not in (int, float) or isinstance(queued_at, bool):
-                return None
+                return None, None
             if self.clock() - float(queued_at) > self.approval_timeout:
                 path.unlink(missing_ok=True)
-                return None
-            parse_review_payload(payload)
+                return None, None
+            canonical = parse_review_payload(payload)
+            if canonical.get("kind") != KIND_BY_TOOL[tool]:
+                return None, "denied"
             path.unlink(missing_ok=True)
-            return payload
+            return payload, None
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
-            return None
+            return None, None
 
     async def review(self, payload, *, preapproved=False, policy=False):
         try:
@@ -417,15 +452,32 @@ async def serve(gateway):
     from mcp.server import Server
     from mcp.server.stdio import stdio_server
 
-    server = Server("data-governance-demo")
+    server = Server(SERVER_NAME)
 
     @server.list_tools()
     async def list_tools():
-        return [types.Tool(
-            name=TOOL,
-            description="Review a synthetic scenario or a minimized plan contract",
-            inputSchema=SCHEMA,
-        )]
+        return [
+            types.Tool(
+                name=TOOL,
+                description="Review a synthetic A1 scenario",
+                inputSchema=DEMO_SCHEMA,
+            ),
+            types.Tool(
+                name=TOOL_PLAN,
+                description="Review a minimized plan contract",
+                inputSchema=CONTRACT_SCHEMA,
+            ),
+            types.Tool(
+                name=TOOL_EXECUTION,
+                description="Review a minimized execution contract",
+                inputSchema=CONTRACT_SCHEMA,
+            ),
+            types.Tool(
+                name=TOOL_INSTRUCTION,
+                description="Review a minimized instruction contract",
+                inputSchema=CONTRACT_SCHEMA,
+            ),
+        ]
 
     async def call_tool(request):
         # Register directly to validate original tool arguments and own error messages.
@@ -462,9 +514,13 @@ async def validated_stdin():
                 continue
             if isinstance(frame, dict) and frame.get("method") == "tools/call":
                 # Preserve correlation while routing the call to the fixed error.
+                raw_name = frame.get("params", {}).get("name") if isinstance(frame.get("params"), dict) else None
                 frame = {
                     "jsonrpc": "2.0", "id": frame.get("id"), "method": "tools/call",
-                    "params": {"name": TOOL, "arguments": {}},
+                    "params": {
+                        "name": raw_name if raw_name in TOOLS else TOOL,
+                        "arguments": {},
+                    },
                 }
                 yield json.dumps(frame)
             continue
