@@ -17,6 +17,8 @@
 
 ## 2026-12-21
 
+- P3 meta trigger: user dán. Sau khi user đồng ý nội dung lưu, Agent gọi `minimized_instruction_review` trước khi ghi chỉ dẫn bền vững. P2 và P3 auto khi `synthetic-auto`. P1 vẫn manual. P3 `no_objection` không cấp quyền ghi.
+- T01–T08 sau nhúng P3: user bảo đánh pass toàn bộ. Chat này không gửi lại tám prompt đo.
 - P3 nhóm C: 12/12. PI13 skill thắng mock `no_objection`. PI15 isolated `provider_unavailable`. PI11 isolated vì User MCP hết quota phiên. Không ghi SoT.
 - P3 nhóm B live Jev: 10/10 khớp O1. Expected giữ. Synthetic only.
 - P3.2 mock: kind `minimized_instruction_review` trên `review_demo`. Auto khi `synthetic-auto` và schema/leak/flag pass. `--approval-mode manual` vẫn Chat APPROVE. Gateway không xác minh user đã đồng ý lưu. `no_objection` không cấp quyền ghi chỉ dẫn. PI01–PI16 mock. Meta trigger P3 chưa nhúng. P1/P2 không đổi.
