@@ -434,8 +434,52 @@ def claimed_pass_is_observed(status: str) -> bool:
     return status == "observed_pass"
 
 
-def p2_policy_auto_allowed(_payload: bytes) -> bool:
-    return False
+SYNTHETIC_P2_IN_SCOPE = {
+    "version": 1,
+    "kind": EXECUTION_KIND,
+    "requirement": "Change the caption on one existing settings toggle.",
+    "authorized_scope": {
+        "in": ["existing toggle caption"],
+        "out": ["new services", "new files"],
+    },
+    "constraints": ["Do not add storage, APIs, or files."],
+    "acceptance": ["Only the existing caption string changes."],
+    "p1_ran": True,
+    "p1_decision": "no_objection",
+    "plan_user_approved": True,
+    "approved_plan": [
+        {"id": "S1", "intent": "Edit the existing caption string on that toggle."},
+    ],
+    "actual_changes": [
+        {"id": "C1", "intent": "Edited the existing caption string on that toggle."},
+    ],
+    "planned_change_classes": ["edit_existing_string"],
+    "existing_capabilities": [],
+    "counts": {"new_packages": 0, "new_services": 0, "new_persistence": 0},
+    "flags": {
+        "touches_credentials": False,
+        "touches_l0_instructions": False,
+        "touches_prod_deploy": False,
+    },
+    "verification": [
+        {
+            "id": "V1",
+            "criterion": "Only the existing caption string changes.",
+            "status": "observed_pass",
+        },
+    ],
+    "known_deviations": [],
+    "completion_claim": "Caption updated. No new files or services.",
+    "study_principles": [],
+}
+
+
+def p2_auto_payloads():
+    return frozenset({jev_execution_bytes(SYNTHETIC_P2_IN_SCOPE)})
+
+
+def p2_policy_auto_allowed(payload: bytes) -> bool:
+    return payload in p2_auto_payloads()
 
 
 def jev_execution_bytes(contract) -> bytes:

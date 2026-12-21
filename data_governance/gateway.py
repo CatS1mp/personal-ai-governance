@@ -15,8 +15,8 @@ from uuid import RFC_4122, UUID, uuid4
 
 from .provider import (
     JEV_FOCUS, JEV_SUFFICIENCY, JEV_TEMPLATES, JEV_URL, PLAN_FIXTURES,
-    JevProvider, MockProvider, encode_review_bytes, parse_review_payload,
-    read_jev_key, review_extra_focus,
+    JevProvider, MockProvider, encode_review_bytes, p2_policy_auto_allowed,
+    parse_review_payload, read_jev_key, review_extra_focus,
 )
 
 TOOL = "review_demo"
@@ -212,7 +212,7 @@ class Gateway:
         now = self.clock()
         while self.recent_calls and now - self.recent_calls[0] >= 60:
             self.recent_calls.popleft()
-        return self.calls < 10 and len(self.recent_calls) < 3
+        return self.calls < 10 and len(self.recent_calls) < 5
 
     async def call(self, name, arguments):
         if name != TOOL:
@@ -232,13 +232,18 @@ class Gateway:
                 payload = encode_review_bytes(arguments["contract"])
             except (ValueError, TypeError, KeyError, RecursionError):
                 return "invalid_input", None
-            if self.busy:
-                return "busy", None
-            self.busy = True
-            try:
-                return self.queue_contract(payload)
-            finally:
-                self.busy = False
+            auto_p2 = (
+                self.approval_mode == "synthetic-auto"
+                and p2_policy_auto_allowed(payload)
+            )
+            if not auto_p2:
+                if self.busy:
+                    return "busy", None
+                self.busy = True
+                try:
+                    return self.queue_contract(payload)
+                finally:
+                    self.busy = False
         elif keys == {"request_id", "confirmation"}:
             payload = self.take_confirmed_contract(
                 arguments["request_id"], arguments["confirmation"],
@@ -251,7 +256,16 @@ class Gateway:
             return "busy", None
         self.busy = True
         try:
-            return await self.review(payload, preapproved=keys == {"request_id", "confirmation"})
+            auto_p2 = (
+                keys == {"contract"}
+                and self.approval_mode == "synthetic-auto"
+                and p2_policy_auto_allowed(payload)
+            )
+            return await self.review(
+                payload,
+                preapproved=keys == {"request_id", "confirmation"} or auto_p2,
+                policy=auto_p2,
+            )
         finally:
             self.busy = False
 
@@ -297,7 +311,7 @@ class Gateway:
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             return None
 
-    async def review(self, payload, *, preapproved=False):
+    async def review(self, payload, *, preapproved=False, policy=False):
         try:
             if self.pending_audit is not None:
                 self.audit(*self.pending_audit)
@@ -312,7 +326,7 @@ class Gateway:
         binding = approval_binding(request_id, nonce, payload, self.destination)
         try:
             if preapproved:
-                self.approval_kind = "manual"
+                self.approval_kind = "policy" if policy else "manual"
             elif not await self.approve(binding, payload):
                 return "approval_required", None
             if binding != approval_binding(request_id, nonce, payload, self.destination):

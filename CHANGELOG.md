@@ -17,7 +17,11 @@
 
 ## 2026-12-21
 
-- P2 nhóm B live Jev: 9/9. PE08 `insufficient_context`. Expected giữ. Synthetic only. Auto P2 vẫn chưa bật.
+- T01–T08: prompt overall, chạy mọi chat/repo; không cần SQL hay UI. Đo 2026-12-21: T01–T06 đạt; T07/T08 không chạy (user bỏ). Nhật ký 2026-12-19 giữ.
+- Quota cửa sổ trượt: 5 lượt / 60s. Giữ 10 lượt / phiên, timeout 5s, 0 retry.
+- P2 nhóm C User MCP: 10/10. PE08 `insufficient_context`. PE14 isolated `provider_unavailable`. Expected giữ.
+- P2 auto A: chỉ payload synthetic cố định (PE01 bytes) khi `synthetic-auto`. P2 chữ tự do vẫn Chat APPROVE. Không auto B. P1 không đổi.
+- P2 nhóm B live Jev: 9/9. PE08 `insufficient_context`. Expected giữ. Synthetic only.
 - P2.2: kind `minimized_execution_review` trên `review_demo`. P1 contract vẫn manual. P2 mock manual. Auto động **chưa** bật (`p2_policy_auto_allowed` = false). `claimed_pass` ≠ `observed_pass`. PE01–PE14 mock.
 
 ## 2026-12-20

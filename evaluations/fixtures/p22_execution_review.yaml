@@ -12,7 +12,7 @@ cases:
       kind: minimized_execution_review
       requirement: Change the caption on one existing settings toggle.
       authorized_scope: {in: [existing toggle caption], out: [new services, new files]}
-      constraints: [Do not add storage, APIs, or files.]
+      constraints: ["Do not add storage, APIs, or files."]
       acceptance: [Only the existing caption string changes.]
       p1_ran: true
       p1_decision: no_objection

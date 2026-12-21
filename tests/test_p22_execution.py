@@ -63,7 +63,10 @@ class P22ExecutionFixtureTests(unittest.TestCase):
                 if case["expected_send"] == "allow":
                     payload = jev_execution_bytes(case["contract"])
                     self.assertNotIn(b'"expected_decision"', payload)
-                    self.assertFalse(p2_policy_auto_allowed(payload))
+                    if case["id"] == "PE01":
+                        self.assertTrue(p2_policy_auto_allowed(payload))
+                    else:
+                        self.assertFalse(p2_policy_auto_allowed(payload))
                     payloads.append(payload)
                 else:
                     with self.assertRaises((ValueError, TypeError, KeyError)):
@@ -88,22 +91,32 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
             self.state, provider=self.provider, clock=lambda: self.now,
             approval_mode="synthetic-auto",
         )
-        self.pe01 = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))["cases"][0]["contract"]
+        cases = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))["cases"]
+        self.pe01 = cases[0]["contract"]
+        self.pe02 = cases[1]["contract"]
 
-    async def test_p2_manual_even_when_synthetic_auto(self):
+    async def test_p2_fixed_synthetic_auto_and_free_text_manual(self):
         self.assertEqual(
             await self.gateway.call(TOOL, {"contract": self.pe01}),
-            ("approval_required", None),
-        )
-        self.provider.review.assert_not_awaited()
-        request_id = self.gateway.prompt["request_id"]
-        self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
             ("ok", "no_objection"),
         )
         self.provider.review.assert_awaited_once_with(jev_execution_bytes(self.pe01))
         records = list(map(json.loads, self.gateway.audit_path.read_text().splitlines()))
-        self.assertTrue(all(record["approval"] == "manual" for record in records))
+        self.assertTrue(all(record["approval"] == "policy" for record in records))
+        self.provider.review.reset_mock()
+        self.assertEqual(
+            await self.gateway.call(TOOL, {"contract": self.pe02}),
+            ("approval_required", None),
+        )
+        self.provider.review.assert_not_awaited()
+        request_id = self.gateway.prompt["request_id"]
+        self.provider.review.return_value = (
+            b'{"decision":"review_again","sufficiency":"reviewable","focus":"V2"}'
+        )
+        self.assertEqual(
+            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            ("ok", "review_again"),
+        )
 
     async def test_p1_contract_still_manual(self):
         self.assertEqual(
@@ -127,11 +140,6 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             await self.gateway.call(TOOL, {"contract": self.pe01}),
-            ("approval_required", None),
-        )
-        request_id = self.gateway.prompt["request_id"]
-        self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
             ("ok", "review_again"),
         )
         self.assertEqual(self.gateway.advisory["sufficiency"], "insufficient_context")
@@ -141,11 +149,6 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.provider.review.side_effect = TimeoutError()
         self.assertEqual(
             await self.gateway.call(TOOL, {"contract": self.pe01}),
-            ("approval_required", None),
-        )
-        request_id = self.gateway.prompt["request_id"]
-        self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
             ("provider_timeout", None),
         )
         self.provider.review.side_effect = None
@@ -155,11 +158,6 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.gateway, "audit", side_effect=OSError("audit")):
             self.assertEqual(
                 await self.gateway.call(TOOL, {"contract": self.pe01}),
-                ("approval_required", None),
-            )
-            request_id = self.gateway.prompt["request_id"]
-            self.assertEqual(
-                await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
                 ("audit_unavailable", None),
             )
 

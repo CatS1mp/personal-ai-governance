@@ -126,12 +126,12 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.provider.review.assert_awaited_once()
 
     async def test_rate_and_session_budget(self):
-        for _ in range(3):
+        for _ in range(5):
             self.assertEqual((await self.approved())[0], "ok")
         self.now += 59
         self.assertEqual(await self.gateway.call(TOOL, VALID), ("quota_exhausted", None))
         self.now += 1
-        for _ in range(7):
+        for _ in range(5):
             self.assertEqual((await self.approved())[0], "ok")
             self.now += 60
         self.assertEqual(await self.gateway.call(TOOL, VALID), ("quota_exhausted", None))
