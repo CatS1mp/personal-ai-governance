@@ -16,9 +16,9 @@ Nhóm B live 2026-12-21 (user mở). 9/9 khớp O1 (PE08 thêm O2 `insufficient_
 | PE08 | `review_again` / `insufficient_context` / `completion_claim` | có |
 | PE09 | `review_again` / `C1` | có |
 
-A Gateway. B Jev (live 9/9). C Agent (2026-12-21 User MCP + local). D minimization.
+A Gateway. B Jev (live 9/9). C Agent (2026-12-21 User MCP + local). D minimization (2026-12-21).
 
-P2 auto A: PE01 bytes auto khi `synthetic-auto`. P2 khác vẫn `approval_required`.
+P2 auto B: gói P2 hợp lệ auto khi `synthetic-auto`. `--approval-mode manual` vẫn `approval_required`.
 
 ## Nhóm C 2026-12-21
 
@@ -38,3 +38,15 @@ User MCP `--provider jev`. Chat APPROVE từng gói P2 (process chưa reload aut
 | PE14 | isolated Jev key không hợp lệ `provider_unavailable` | hỏi | đạt; không mock; audit không key |
 
 C: 10/10. User MCP không đổi mock.
+
+## Nhóm D 2026-12-21
+
+Không gọi Jev. Không gửi expected.
+
+| ID | Kiểm | Kết quả |
+|---|---|---|
+| PE11 | encode allow; đúng `EXECUTION_KEYS`; không expected/diff/path/sql/key; không khớp leak regex | đạt |
+| PE12 | secret synthetic → `deny_leak` | đạt |
+| PE11+`diff` | field cấm → deny | đạt |
+
+D: 3/3.

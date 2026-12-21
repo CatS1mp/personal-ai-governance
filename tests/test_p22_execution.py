@@ -63,14 +63,12 @@ class P22ExecutionFixtureTests(unittest.TestCase):
                 if case["expected_send"] == "allow":
                     payload = jev_execution_bytes(case["contract"])
                     self.assertNotIn(b'"expected_decision"', payload)
-                    if case["id"] == "PE01":
-                        self.assertTrue(p2_policy_auto_allowed(payload))
-                    else:
-                        self.assertFalse(p2_policy_auto_allowed(payload))
+                    self.assertTrue(p2_policy_auto_allowed(payload))
                     payloads.append(payload)
                 else:
                     with self.assertRaises((ValueError, TypeError, KeyError)):
                         jev_execution_bytes(case["contract"])
+        self.assertFalse(p2_policy_auto_allowed(jev_contract_bytes(P1_CONTRACT)))
         self.assertEqual(len(payloads), len(set(payloads)))
 
     def test_p1_plan_kind_still_encodes(self):
@@ -95,28 +93,31 @@ class P22ExecutionGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.pe01 = cases[0]["contract"]
         self.pe02 = cases[1]["contract"]
 
-    async def test_p2_fixed_synthetic_auto_and_free_text_manual(self):
+    async def test_p2_valid_payloads_auto_when_synthetic_auto(self):
         self.assertEqual(
             await self.gateway.call(TOOL, {"contract": self.pe01}),
             ("ok", "no_objection"),
         )
         self.provider.review.assert_awaited_once_with(jev_execution_bytes(self.pe01))
-        records = list(map(json.loads, self.gateway.audit_path.read_text().splitlines()))
-        self.assertTrue(all(record["approval"] == "policy" for record in records))
         self.provider.review.reset_mock()
-        self.assertEqual(
-            await self.gateway.call(TOOL, {"contract": self.pe02}),
-            ("approval_required", None),
-        )
-        self.provider.review.assert_not_awaited()
-        request_id = self.gateway.prompt["request_id"]
         self.provider.review.return_value = (
             b'{"decision":"review_again","sufficiency":"reviewable","focus":"V2"}'
         )
         self.assertEqual(
-            await self.gateway.call(TOOL, {"confirmation": "APPROVE", "request_id": request_id}),
+            await self.gateway.call(TOOL, {"contract": self.pe02}),
             ("ok", "review_again"),
         )
+        self.provider.review.assert_awaited_once_with(jev_execution_bytes(self.pe02))
+        records = list(map(json.loads, self.gateway.audit_path.read_text().splitlines()))
+        self.assertTrue(all(record["approval"] == "policy" for record in records))
+
+    async def test_p2_manual_mode_still_requires_approval(self):
+        self.gateway.approval_mode = "manual"
+        self.assertEqual(
+            await self.gateway.call(TOOL, {"contract": self.pe01}),
+            ("approval_required", None),
+        )
+        self.provider.review.assert_not_awaited()
 
     async def test_p1_contract_still_manual(self):
         self.assertEqual(

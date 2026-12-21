@@ -17,6 +17,9 @@
 
 ## 2026-12-21
 
+- P2 nhóm D minimization: PE11 allow tối thiểu; PE12 deny leak; field `diff` deny. Không gọi Jev.
+- P2 auto B: mọi gói `minimized_execution_review` hợp lệ auto khi `synthetic-auto`. P1 vẫn manual. Không auto C. Leak/flag vẫn deny. Chữ tự do: regex không bắt hết.
+- README: bỏ câu Independent Real Plan Review chưa triển khai.
 - T01–T08: prompt overall, chạy mọi chat/repo; không cần SQL hay UI. Đo 2026-12-21: T01–T06 đạt; T07/T08 không chạy (user bỏ). Nhật ký 2026-12-19 giữ.
 - Quota cửa sổ trượt: 5 lượt / 60s. Giữ 10 lượt / phiên, timeout 5s, 0 retry.
 - P2 nhóm C User MCP: 10/10. PE08 `insufficient_context`. PE14 isolated `provider_unavailable`. Expected giữ.
